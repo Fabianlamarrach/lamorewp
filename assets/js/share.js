@@ -100,7 +100,15 @@
         var d = ui.daysUntil(it.due_date);
         var when = d == null ? "Sin fecha de pago" : d < 0 ? "Vencido el " + ui.fmtDate(it.due_date) : d === 0 ? "Vence hoy" : "Vence el " + ui.fmtDate(it.due_date) + (d <= 30 ? " (en " + d + " días)" : "");
         return el("li", { className: d != null && d < 0 ? "is-late" : null }, [
-          el("span", null, [el("strong", { text: it.vendor || it.concept }), el("small", { text: (it.vendor ? it.concept + " · " : "") + when })]),
+          el("span", null, [
+            el("strong", { text: it.vendor || it.concept }),
+            el("small", { text: (it.vendor ? it.concept + " · " : "") + when }),
+            it.bank_account ? el("span", { className: "share-page__iban" }, [
+              el("small", { text: "Transferir a" }),
+              el("code", { text: it.bank_account }),
+              el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-copy": it.bank_account, text: "Copiar" })
+            ]) : el("small", { text: "Cuenta bancaria pendiente de indicar" })
+          ]),
           el("strong", { className: "share-page__amount", text: ui.fmtMoney(pending(it)) })
         ]);
       })));
@@ -112,6 +120,7 @@
         el("thead", null, [el("tr", null, [
           el("th", { text: "Partida" }),
           el("th", { text: "Proveedor" }),
+          el("th", { text: "Cuenta bancaria" }),
           el("th", { className: "num", text: "Coste" }),
           el("th", { className: "num", text: "Abonado" }),
           el("th", { className: "num", text: "Pendiente" }),
@@ -126,6 +135,7 @@
               el("span", { text: it.vendor || "—" }),
               el("span", { className: "badge " + (it.contracted ? "badge--confirmada" : "badge--pending"), text: it.contracted ? "Contratado" : "Sin contratar" })
             ]),
+            el("td", { className: "data-table__account", text: it.bank_account || "—" }),
             el("td", { className: "num" }, [
               el("span", { text: ui.fmtMoney(forecast(it)) }),
               it.actual == null ? el("small", { text: "estimado" }) : null
@@ -143,13 +153,80 @@
     ]));
   }
 
+  // ---------- Resumen: una tarjeta por sección compartida ----------
+  // lines: [[cifra, texto, aviso?], …]
+  function card(view, title, lines, cta) {
+    return el("a", { className: "share-card", href: "#", "data-go": view }, [
+      el("h2", { text: title }),
+      el("ul", null, lines.filter(Boolean).map(function (l) {
+        return el("li", { className: l[2] ? "is-warn" : null }, [el("strong", { text: l[0] }), " " + l[1]]);
+      })),
+      el("span", { className: "share-card__cta", text: cta + " →" })
+    ]);
+  }
+
+  function renderCards(data) {
+    var box = $("s-cards");
+    box.textContent = "";
+    if (data.show_budget) {
+      var items = data.budget || [];
+      var hired = items.filter(function (it) { return it.contracted; });
+      var owed = sum(hired, pending);
+      var late = hired.filter(function (it) { return pending(it) > 0 && ui.daysUntil(it.due_date) < 0; }).length;
+      var next = hired.filter(function (it) { return pending(it) > 0 && it.due_date && ui.daysUntil(it.due_date) >= 0; })
+        .sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; })[0];
+      box.appendChild(card("presupuesto", "Presupuesto", [
+        [hired.length + " de " + items.length, "proveedores contratados"],
+        [ui.fmtMoney(sum(items, function (it) { return Number(it.paid || 0); }), true), "abonado"],
+        [ui.fmtMoney(owed, true), "pendiente por abonar"],
+        late ? [String(late), late === 1 ? "pago vencido" : "pagos vencidos", true] : null,
+        next ? ["Próximo pago:", (next.vendor || next.concept) + ", " + ui.fmtDate(next.due_date)] : null
+      ], "Ver presupuesto"));
+    }
+    if (data.show_seating) {
+      var guests = (data.guests || []).filter(function (g) { return g.rsvp !== "rechazado"; });
+      var tables = (data.tables || []).filter(function (t) { return t.kind === "redonda" || t.kind === "rectangular"; });
+      var seated = guests.filter(function (g) { return g.table_id; }).length;
+      box.appendChild(card("mesas", "Mesas", [
+        [String(guests.length), guests.length === 1 ? "invitado" : "invitados"],
+        [String(tables.length), tables.length === 1 ? "mesa" : "mesas"],
+        [String(seated), "con su sitio"],
+        guests.length - seated ? [String(guests.length - seated), "sin mesa todavía"] : null
+      ], "Ver mesas"));
+    }
+    box.hidden = !box.children.length;
+  }
+
+  // ---------- Menú de secciones (#<token>/<sección>) ----------
+  var token = "";
+  var views = ["resumen"];
+
+  function show(view, scroll) {
+    if (views.indexOf(view) === -1) view = "resumen";
+    document.querySelectorAll("#s-content [data-view]").forEach(function (sec) { sec.hidden = sec.getAttribute("data-view") !== view; });
+    document.querySelectorAll(".share-nav__link").forEach(function (a) {
+      if (a.getAttribute("data-view") === view) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    history.replaceState(null, "", "#" + token + (view === "resumen" ? "" : "/" + view));
+    if (scroll) window.scrollTo(0, 0);
+  }
+
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("[data-go], .share-nav__link");
+    if (!a) return;
+    e.preventDefault();
+    show(a.getAttribute("data-go") || a.getAttribute("data-view"), true);
+  });
+
   function fail() {
     $("s-loading").hidden = true;
     $("s-error").hidden = false;
   }
 
   function load() {
-    var token = decodeURIComponent(location.hash.slice(1)).trim().toLowerCase();
+    var parts = decodeURIComponent(location.hash.slice(1)).trim().toLowerCase().split("/");
+    token = parts[0];
     if (!/^[0-9a-f]{64}$/.test(token)) return fail();
     sb.rpc("get_shared_wedding", { p_token: token }).then(function (r) {
       if (r.error || !r.data) return fail();
@@ -157,21 +234,49 @@
       $("s-loading").hidden = true;
       $("s-content").hidden = false;
       renderHead(data);
+      renderCards(data);
       if (data.show_budget) {
-        $("s-budget-box").hidden = false;
+        views.push("presupuesto");
         renderBudget(data);
       }
       if (data.show_seating) {
-        $("s-plan-box").hidden = false;
+        views.push("mesas");
         window.LAmore.seating.plan($("s-plan"), data.wedding, {
           readOnly: true, data: { tables: data.tables || [], guests: data.guests || [] }
         });
       }
+      document.querySelectorAll(".share-nav__link").forEach(function (a) { a.hidden = views.indexOf(a.getAttribute("data-view")) === -1; });
+      $("s-nav").hidden = views.length < 2;
+      show(parts[1] || "resumen", false);
       $("s-foot").textContent = "Vista de solo lectura preparada por vuestro equipo de L'Amore. Este enlace es privado: compartidlo solo con quien queráis. " +
         "Se actualiza en cuanto cambia algo; recargad la página para ver lo último.";
     }, fail);
   }
 
-  window.addEventListener("hashchange", function () { location.reload(); });
+  // Copiar la cuenta bancaria de un proveedor.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-copy]");
+    if (!b) return;
+    var value = b.getAttribute("data-copy");
+    var done = function () {
+      b.textContent = "Copiada";
+      setTimeout(function () { b.textContent = "Copiar"; }, 1800);
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(value).then(done, function () {});
+    else {
+      var t = el("textarea", { readonly: true });
+      t.value = value;
+      document.body.appendChild(t);
+      t.select();
+      try { document.execCommand("copy"); done(); } catch (err) { /* sin portapapeles */ }
+      t.remove();
+    }
+  });
+
+  // Otro enlace pegado en la barra (otro token): volver a cargar. Cambiar de sección no recarga.
+  window.addEventListener("hashchange", function () {
+    if (location.hash.slice(1).split("/")[0].toLowerCase() !== token) location.reload();
+    else show(location.hash.split("/")[1] || "resumen", true);
+  });
   load();
 })();

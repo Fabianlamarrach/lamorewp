@@ -1055,6 +1055,43 @@ p { margin: 0 0 1em; }
 .share-page__amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .share-page .data-table td > .badge { margin-top: 4px; display: inline-block; }
 .share-page .data-table td > span + .badge { display: table; }
+.data-table .data-table__account { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; white-space: nowrap; }
+.share-page__iban { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.share-page__iban small { display: inline; }
+.share-page__iban code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .15em .5em; overflow-wrap: anywhere; }
+.share-page__iban .btn { padding: .2em .7em; font-size: .75rem; }
+/* Menú de la página compartida (en la cabecera fija) */
+.share-nav { display: flex; gap: 4px; }
+.share-nav[hidden] { display: none; }
+.share-nav__link {
+  display: inline-flex; align-items: center; gap: 8px; padding: .55em 1em; border-radius: 99px;
+  color: var(--muted); text-decoration: none; font-weight: 500; font-size: .92rem; white-space: nowrap;
+  transition: background .2s, color .2s;
+}
+.share-nav__link[hidden] { display: none; }
+.share-nav__link svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+.share-nav__link:hover { color: var(--accent-dark); background: #f4eaee; }
+.share-nav__link[aria-current="page"] { color: #fff; background: var(--accent-dark); }
+@media (max-width: 560px) {
+  .site-header__inner:has(.share-nav:not([hidden])) { flex-wrap: wrap; row-gap: 6px; height: auto; padding-top: 14px; padding-bottom: 10px; }
+  .share-nav { width: 100%; justify-content: space-between; }
+  .share-nav__link { flex: 1; justify-content: center; padding: .55em .6em; font-size: .85rem; }
+}
+
+/* Resumen: tarjetas que llevan a cada sección */
+.share-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+.share-cards[hidden] { display: none; }
+.share-card {
+  display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 24px 26px; color: inherit; text-decoration: none;
+  transition: border-color .2s, box-shadow .2s, transform .2s;
+}
+.share-card:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-2px); }
+.share-card h2 { font-size: 1.6rem; margin: 0; }
+.share-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; color: var(--muted); }
+.share-card li strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.share-card li.is-warn strong { color: #a3362a; }
+.share-card__cta { margin-top: auto; padding-top: 6px; color: var(--accent-dark); font-weight: 600; font-size: .92rem; }
 .share-page__foot { color: var(--muted); font-size: .85rem; text-align: center; margin: 32px auto 0; max-width: 640px; }
 
 /* Imprimir solo el plano y el listado por mesas */

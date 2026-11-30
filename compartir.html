@@ -17,6 +17,18 @@
   <header class="site-header">
     <div class="container site-header__inner">
       <a class="logo" href="index.html">L'Amo<span>re</span></a>
+      <!-- Menú de secciones: solo aparecen las que el equipo comparte -->
+      <nav class="share-nav" id="s-nav" aria-label="Secciones" hidden>
+        <a class="share-nav__link" href="#" data-view="resumen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z"/></svg>
+          Resumen</a>
+        <a class="share-nav__link" href="#" data-view="presupuesto" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm7 1.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM6 9h2v2H6zm10 4h2v2h-2z"/></svg>
+          Presupuesto</a>
+        <a class="share-nav__link" href="#" data-view="mesas" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zM12 1.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 17a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM3.5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm17 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>
+          Mesas</a>
+      </nav>
     </div>
   </header>
 
@@ -36,15 +48,18 @@
           <p id="s-countdown"></p>
         </div>
 
-        <div class="stats" id="s-stats"></div>
+        <section data-view="resumen">
+          <div class="stats" id="s-stats"></div>
+          <div class="share-cards" id="s-cards"></div>
+        </section>
 
-        <section class="panel panel--spaced" id="s-budget-box" hidden>
+        <section class="panel" id="s-budget-box" data-view="presupuesto" hidden>
           <h2>Presupuesto y proveedores</h2>
           <p class="panel__note">Cada proveedor, si ya está contratado, lo abonado y lo que queda pendiente por pagar.</p>
           <div id="s-budget"></div>
         </section>
 
-        <section class="panel panel--spaced" id="s-plan-box" hidden>
+        <section class="panel" id="s-plan-box" data-view="mesas" hidden>
           <h2>Organización de las mesas</h2>
           <div id="s-plan"></div>
         </section>

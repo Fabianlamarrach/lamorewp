@@ -8,7 +8,7 @@ Sitio estático (HTML + CSS + JS, sin build). Usuarios y datos en Supabase (supa
 - `registro.html` — registro (crea siempre una cuenta de **pareja**)
 - `panel.html` — panel de la pareja (rol `pareja`)
 - `admin/index.html` — panel de administración (rol `superadmin`), con menú lateral: Resumen, Bodas en curso, Nueva boda, Historial y Usuarios
-- `compartir.html` — página pública del **enlace mágico** (`compartir.html#<token>`): la pareja ve el progreso de su boda sin iniciar sesión, en solo lectura
+- `compartir.html` — página pública del **enlace mágico** (`compartir.html#<token>`): la pareja ve el progreso de su boda sin iniciar sesión, en solo lectura, con un menú *Resumen · Presupuesto · Mesas* (`#<token>/presupuesto`, `#<token>/mesas` abren directamente esa sección)
 - `legal/` — aviso legal, privacidad, cookies, términos
 
 ## Estructura
@@ -32,7 +32,7 @@ Auth y datos en Supabase (proyecto del cliente). El esquema está en `supabase/m
 | `wedding_tasks` | checklist de tareas de cada boda, con fecha límite |
 | `wedding_tables` | plan de mesas: mesas (redonda / rectangular, con plazas) y elementos del salón (pista, barra, música, entrada) con su posición en el plano |
 | `wedding_guests` | invitados: grupo / familia, lado de la pareja, asistencia, menú especial, notas y mesa + silla asignadas |
-| `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), estimado, real, pagado, fecha de pago |
+| `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), cuenta bancaria del proveedor (IBAN, a dónde transferir), estimado, real, pagado, fecha de pago |
 | `wedding_share_links` | enlace mágico de cada boda: token aleatorio, qué se comparte (presupuesto, mesas) y cuántas veces lo han abierto. Solo superadmin |
 | `wedding_notes` | notas internas del equipo sobre cada boda (la pareja no las ve) |
 | `wedding_overview` (vista) | cada boda con sus totales de presupuesto, para el panel admin |
@@ -44,7 +44,7 @@ Permisos (RLS en la base de datos, no en el navegador):
 
 El registro público siempre crea una cuenta **pareja** (con su boda).
 
-**Compartir el progreso (enlace mágico)**: en el detalle de una boda, *Compartir progreso* genera un enlace `compartir.html#<token>` para enviar a la pareja (copiar, WhatsApp o correo). Muestra los datos de la celebración y, si se marca, el presupuesto por proveedor (contratado o no, abonado y saldos pendientes) y el plan de mesas. Lo lee la función `get_shared_wedding(token)`, que nunca devuelve correos, teléfonos, notas internas ni notas de invitados. *Generar uno nuevo* invalida el anterior; *Desactivar enlace* lo borra. Las visitas del equipo no cuentan en el contador.
+**Compartir el progreso (enlace mágico)**: en el detalle de una boda, *Compartir progreso* genera un enlace `compartir.html#<token>` para enviar a la pareja (copiar, WhatsApp o correo). Muestra los datos de la celebración y, si se marca, el presupuesto por proveedor (contratado o no, abonado, saldos pendientes y la cuenta bancaria a la que transferir cada uno) y el plan de mesas. Lo lee la función `get_shared_wedding(token)`, que nunca devuelve correos, teléfonos, notas internas ni notas de invitados. *Generar uno nuevo* invalida el anterior; *Desactivar enlace* lo borra. Las visitas del equipo no cuentan en el contador.
 
 **Bodas creadas por el equipo**: en *Nueva boda* el superadmin da de alta la boda con un correo de contacto (y, si quiere, partidas de presupuesto base y un checklist de 16 tareas con fechas calculadas). Cuando la pareja se registra con ese correo y lo **confirma**, la boda se vincula a su cuenta en lugar de crearse otra vacía. Para nombrar superadmin a alguien, que se registre en el sitio y después:
 
