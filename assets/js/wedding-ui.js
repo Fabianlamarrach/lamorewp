@@ -303,6 +303,7 @@
         el("thead", null, [el("tr", null, [
           el("th", { text: "Partida" }),
           el("th", { text: "Proveedor" }),
+          el("th", { text: "Cuenta bancaria" }),
           el("th", { className: "num", text: "Estimado" }),
           el("th", { className: "num", text: "Real" }),
           el("th", { className: "num", text: "Pagado" }),
@@ -323,6 +324,7 @@
       category: el("select", { id: id + "-category", name: "category" }, CATEGORIES.map(function (c) { return el("option", { value: c, text: c }); })),
       concept: input("concept", "text", { maxlength: 200, required: true, placeholder: "Ej.: menú, fotógrafo, DJ…" }),
       vendor: input("vendor", "text", { maxlength: 200 }),
+      bank_account: input("bank_account", "text", { maxlength: 100, autocomplete: "off", spellcheck: "false", placeholder: "ES00 0000 0000 0000 0000 0000" }),
       estimated: input("estimated", "number", { min: 0, step: "0.01", inputmode: "decimal", required: true }),
       actual: input("actual", "number", { min: 0, step: "0.01", inputmode: "decimal" }),
       paid: input("paid", "number", { min: 0, step: "0.01", inputmode: "decimal" }),
@@ -339,6 +341,7 @@
       msg,
       el("div", { className: "form__row" }, [field("Categoría", f.category), field("Concepto", f.concept)]),
       el("div", { className: "form__row" }, [field("Proveedor", f.vendor), field("Fecha de pago", f.due_date)]),
+      field("Cuenta bancaria para transferir (IBAN)", f.bank_account),
       el("label", { className: "check", for: contracted.id }, [contracted, el("span", { text: "Proveedor contratado" })]),
       el("div", { className: "form__row form__row--3" }, [
         field("Estimado (€)", f.estimated), field("Coste real (€)", f.actual), field("Pagado (€)", f.paid)
@@ -388,6 +391,7 @@
             el("span", { text: it.vendor || "—" }),
             el("small", { className: it.contracted ? "ok" : null, text: it.contracted ? "Contratado" : "Sin contratar" })
           ]),
+          el("td", { className: "data-table__account", text: it.bank_account || "—" }),
           el("td", { className: "num", text: fmtMoney(it.estimated) }),
           el("td", { className: "num", text: fmtMoney(it.actual) }),
           el("td", { className: "num" }, [
@@ -450,6 +454,7 @@
         category: f.category.value,
         concept: f.concept.value.trim(),
         vendor: f.vendor.value.trim(),
+        bank_account: f.bank_account.value.trim().replace(/\s+/g, " "),
         estimated: est,
         actual: act,
         paid: paid || 0,
