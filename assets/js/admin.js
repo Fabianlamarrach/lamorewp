@@ -523,7 +523,7 @@
       var tasks = ui.tasks($("d-tasks"), w, {
         onChange: function (list) { current.tasks = list; renderDetail(); }
       });
-      var plan = window.LAmore.seating.plan($("d-plan"), w);
+      var plan = window.LAmore.seating.plan($("d-plan"), w, { admin: true });
       ui.weddingForm($("d-form"), w, {
         admin: true,
         planners: planners(),

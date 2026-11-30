@@ -849,6 +849,52 @@ p { margin: 0 0 1em; }
   box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--accent), 0 10px 20px rgba(20, 8, 2, .45);
 }
 
+/* Cambiar tamaño (superadmin): marco y tiradores. --inv = 1 / escala del salón, para que midan lo mismo en pantalla. */
+.ptable__frame {
+  position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  border: calc(1.5px * var(--inv, 1)) dashed rgba(255, 255, 255, .9); border-radius: 2px;
+}
+.ptable__handle {
+  --hs: calc(12px * var(--inv, 1));
+  position: absolute; z-index: 6; width: var(--hs); height: var(--hs);
+  margin: calc(var(--hs) / -2) 0 0 calc(var(--hs) / -2); border-radius: 3px; touch-action: none;
+  background: #fff; border: calc(2px * var(--inv, 1)) solid var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+}
+@media (pointer: coarse) { .ptable__handle { --hs: calc(22px * var(--inv, 1)); border-radius: 50%; } }
+.ptable__handle--nw { left: 0; top: 0; cursor: nwse-resize; }
+.ptable__handle--n { left: 50%; top: 0; cursor: ns-resize; }
+.ptable__handle--ne { left: 100%; top: 0; cursor: nesw-resize; }
+.ptable__handle--e { left: 100%; top: 50%; cursor: ew-resize; }
+.ptable__handle--se { left: 100%; top: 100%; cursor: nwse-resize; }
+.ptable__handle--s { left: 50%; top: 100%; cursor: ns-resize; }
+.ptable__handle--sw { left: 0; top: 100%; cursor: nesw-resize; }
+.ptable__handle--w { left: 0; top: 50%; cursor: ew-resize; }
+.plan__size .plan__card-sub { margin-top: 4px; }
+
+/* Retícula y guías inteligentes */
+.plan__grid {
+  position: absolute; inset: 0; pointer-events: none;
+  --gl: calc(1px * var(--inv, 1));
+  background:
+    linear-gradient(to right, rgba(255, 255, 255, .28) var(--gl), transparent 0) 0 0 / 125px 125px,
+    linear-gradient(to bottom, rgba(255, 255, 255, .28) var(--gl), transparent 0) 0 0 / 125px 125px,
+    linear-gradient(to right, rgba(255, 255, 255, .12) var(--gl), transparent 0) 0 0 / 25px 25px,
+    linear-gradient(to bottom, rgba(255, 255, 255, .12) var(--gl), transparent 0) 0 0 / 25px 25px;
+}
+.plan__guides { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+.plan__guide { position: absolute; background: #ff3d9a; box-shadow: 0 0 0 calc(.5px * var(--inv, 1)) rgba(255, 255, 255, .5); }
+.plan__guide.is-v { width: calc(1px * var(--inv, 1)); margin-left: calc(-.5px * var(--inv, 1)); }
+.plan__guide.is-h { height: calc(1px * var(--inv, 1)); margin-top: calc(-.5px * var(--inv, 1)); }
+.plan__guide.is-center { background: #3fd0ff; }
+.plan__guide.is-gap::before, .plan__guide.is-gap::after { content: ""; position: absolute; background: inherit; }
+.plan__guide.is-gap.is-h::before, .plan__guide.is-gap.is-h::after { top: calc(-4px * var(--inv, 1)); width: calc(1px * var(--inv, 1)); height: calc(9px * var(--inv, 1)); }
+.plan__guide.is-gap.is-h::before { left: 0; }
+.plan__guide.is-gap.is-h::after { right: 0; }
+.plan__guide.is-gap.is-v::before, .plan__guide.is-gap.is-v::after { left: calc(-4px * var(--inv, 1)); height: calc(1px * var(--inv, 1)); width: calc(9px * var(--inv, 1)); }
+.plan__guide.is-gap.is-v::before { top: 0; }
+.plan__guide.is-gap.is-v::after { bottom: 0; }
+.plan__grid-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
 /* Aviso flotante al elegir invitado */
 .plan__hint {
   position: absolute; left: 50%; top: 14px; transform: translate(-50%, -8px); z-index: 7; margin: 0;
@@ -1100,7 +1146,9 @@ p { margin: 0 0 1em; }
   body.printing-plan .plan, body.printing-plan .plan * { visibility: visible; }
   body.printing-plan .plan { position: absolute; left: 0; top: 0; width: 100%; }
   body.printing-plan .plan__tray, body.printing-plan .plan__tools, body.printing-plan .plan__legend,
-  body.printing-plan .plan__toast, body.printing-plan .plan__inspector, body.printing-plan .plan__hint { display: none; }
+  body.printing-plan .plan__toast, body.printing-plan .plan__inspector, body.printing-plan .plan__hint,
+  body.printing-plan .plan__grid, body.printing-plan .plan__guides, body.printing-plan .ptable__frame,
+  body.printing-plan .ptable__handle { display: none; }
   body.printing-plan .plan__floor, body.printing-plan .plan__stage, body.printing-plan .pseat__av, body.printing-plan .ptable,
   body.printing-plan .ptable__cloth, body.printing-plan .pseat__chair {
     print-color-adjust: exact; -webkit-print-color-adjust: exact;

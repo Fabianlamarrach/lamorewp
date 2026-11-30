@@ -38,12 +38,29 @@
   var PALETTE = ["#8e3b52", "#3f5a7a", "#4f7a5a", "#a0652f", "#6b4f8a", "#2f7880", "#a34b3b", "#5d6b2f", "#7a4f6a", "#4a6b9a"];
   var SIDE_COLORS = { p1: "#a8586a", p2: "#4f6f8a", comun: "#94743a" };
 
-  function isTable(t) { return t.kind === "redonda" || t.kind === "rectangular"; }
+  var GRID = 25, SNAP_PX = 6; // retícula (unidades del lienzo) y distancia de imán (píxeles de pantalla)
 
+  function isTable(t) { return t.kind === "redonda" || t.kind === "rectangular"; }
+  function lim(v, a, b) { return Math.min(b, Math.max(a, v)); }
+
+  // Tamaño mínimo / máximo de cada elemento (para que quepan sillas y platos).
+  function limits(t) {
+    if (t.kind === "redonda") {
+      var m = Math.min(64 + t.seats * 4, Math.max(56, Math.ceil(t.seats * 16 / Math.PI + 24)));
+      return { minW: m, maxW: 320, minH: m, maxH: 320 };
+    }
+    if (t.kind === "rectangular") return { minW: Math.max(2, Math.ceil(t.seats / 2)) * 26 + 16, maxW: 640, minH: 36, maxH: 200 };
+    return { minW: 40, maxW: 900, minH: 20, maxH: 560 };
+  }
+
+  // t.w / t.h guardados por el superadmin; si no hay, el tamaño automático de siempre.
   function size(t) {
-    if (t.kind === "redonda") { var d = 64 + t.seats * 4; return { w: d, h: d }; }
-    if (t.kind === "rectangular") return { w: Math.max(2, Math.ceil(t.seats / 2)) * 34 + 16, h: 54 };
-    return { w: KINDS[t.kind].w, h: KINDS[t.kind].h };
+    var L = limits(t);
+    if (t.kind === "redonda") { var d = t.w ? lim(t.w, L.minW, L.maxW) : 64 + t.seats * 4; return { w: d, h: d }; }
+    var auto = t.kind === "rectangular"
+      ? { w: Math.max(2, Math.ceil(t.seats / 2)) * 34 + 16, h: 54 }
+      : { w: KINDS[t.kind].w, h: KINDS[t.kind].h };
+    return { w: t.w ? lim(t.w, L.minW, L.maxW) : auto.w, h: t.h ? lim(t.h, L.minH, L.maxH) : auto.h };
   }
 
   // Posición de la silla i respecto al centro de la mesa (y giro para mirar a la mesa).
@@ -53,8 +70,8 @@
       var a = (i / t.seats) * Math.PI * 2 - Math.PI / 2, r = s.w / 2 + 15;
       return { x: Math.cos(a) * r, y: Math.sin(a) * r, rot: a * 180 / Math.PI + 90 };
     }
-    var n = Math.ceil(t.seats / 2), top = i < n, j = top ? i : i - n;
-    return { x: -s.w / 2 + 25 + j * 34, y: top ? -s.h / 2 - 15 : s.h / 2 + 15, rot: top ? 0 : 180 };
+    var n = Math.ceil(t.seats / 2), top = i < n, j = top ? i : i - n, step = (s.w - 16) / n;
+    return { x: -s.w / 2 + 8 + step * (j + .5), y: top ? -s.h / 2 - 15 : s.h / 2 + 15, rot: top ? 0 : 180 };
   }
   // Plato (cubierto) de la silla i, sobre el mantel.
   function platePos(t, i) {
@@ -80,6 +97,90 @@
     };
   }
 
+  // ---------- Guías inteligentes (como en Photoshop) ----------
+  // Caja del elemento (sin sillas) centrada en x, y.
+  function boxOf(t, x, y) {
+    var s = size(t);
+    return { l: x - s.w / 2, r: x + s.w / 2, t: y - s.h / 2, b: y + s.h / 2, cx: x, cy: y };
+  }
+  // Para cada eje: borde inferior / superior, centro, y los bordes del eje cruzado.
+  var AX = {
+    x: { lo: "l", hi: "r", c: "cx", clo: "t", chi: "b", mid: STAGE_W / 2, cross: STAGE_H, v: true },
+    y: { lo: "t", hi: "b", c: "cy", clo: "l", chi: "r", mid: STAGE_H / 2, cross: STAGE_W, v: false }
+  };
+
+  // Elementos en la misma fila (o columna) que mv, sus vecinos a cada lado y los huecos entre ellos.
+  function spacingCtx(mv, boxes, K) {
+    var row = boxes.filter(function (o) { return o[K.clo] < mv[K.chi] && o[K.chi] > mv[K.clo]; })
+      .sort(function (a, b) { return a[K.lo] - b[K.lo]; });
+    var L = null, R = null, gaps = [];
+    row.forEach(function (o) {
+      if (o[K.c] < mv[K.c] && (!L || o[K.hi] > L[K.hi])) L = o;
+      if (o[K.c] > mv[K.c] && (!R || o[K.lo] < R[K.lo])) R = o;
+    });
+    for (var i = 0; i < row.length - 1; i++) {
+      var a = row[i], b = row[i + 1], g = b[K.lo] - a[K.hi];
+      if (g > 0 && !(a === L && b === R)) gaps.push({ g: g, a: a, b: b });
+    }
+    return { L: L, R: R, gaps: gaps };
+  }
+
+  // Cuánto mover mv en un eje para que encaje: bordes y centros de los demás, centro del salón
+  // y misma separación que otros elementos de la fila.
+  function axisDelta(mv, boxes, K, th) {
+    var best = null, len = mv[K.hi] - mv[K.lo];
+    function consider(d) { if (Math.abs(d) <= th && (best === null || Math.abs(d) < Math.abs(best))) best = d; }
+    var targets = [K.mid];
+    boxes.forEach(function (o) { targets.push(o[K.lo], o[K.c], o[K.hi]); });
+    [mv[K.lo], mv[K.c], mv[K.hi]].forEach(function (m) { targets.forEach(function (tg) { consider(tg - m); }); });
+    var sp = spacingCtx(mv, boxes, K);
+    sp.gaps.forEach(function (g) {
+      if (sp.L) consider(sp.L[K.hi] + g.g - mv[K.lo]);
+      if (sp.R) consider(sp.R[K.lo] - g.g - len - mv[K.lo]);
+    });
+    if (sp.L && sp.R) consider((sp.L[K.hi] + sp.R[K.lo] - len) / 2 - mv[K.lo]);
+    return best || 0;
+  }
+
+  // Líneas a dibujar para mv en su posición final: alineaciones exactas y separaciones iguales.
+  function guideLines(mv, boxes) {
+    var out = [];
+    Object.keys(AX).forEach(function (ax) {
+      var K = AX[ax], mine = [mv[K.lo], mv[K.c], mv[K.hi]];
+      function hit(v) { return mine.some(function (m) { return Math.abs(m - v) < 1; }); }
+      boxes.forEach(function (o) {
+        [o[K.lo], o[K.c], o[K.hi]].forEach(function (tg) {
+          if (hit(tg)) out.push({ v: K.v, pos: tg, from: Math.min(o[K.clo], mv[K.clo]) - 10, to: Math.max(o[K.chi], mv[K.chi]) + 10 });
+        });
+      });
+      if (Math.abs(mv[K.c] - K.mid) < 1) out.push({ v: K.v, pos: K.mid, from: 0, to: K.cross, center: true });
+
+      var sp = spacingCtx(mv, boxes, K);
+      function seg(A, B) {
+        var lo = Math.max(A[K.clo], B[K.clo]), hi = Math.min(A[K.chi], B[K.chi]);
+        out.push({ gap: true, v: !K.v, pos: (lo + hi) / 2, from: A[K.hi], to: B[K.lo] });
+      }
+      function same(g) { return function (x) { return Math.abs(x.g - g) < 1; }; }
+      var gl = sp.L ? mv[K.lo] - sp.L[K.hi] : 0, gr = sp.R ? sp.R[K.lo] - mv[K.hi] : 0;
+      var both = gl > 0 && gr > 0 && Math.abs(gl - gr) < 1;
+      var ml = gl > 0 ? sp.gaps.filter(same(gl)) : [], mr = gr > 0 ? sp.gaps.filter(same(gr)) : [];
+      if (both || ml.length) seg(sp.L, mv);
+      if (both || mr.length) seg(mv, sp.R);
+      ml.concat(mr).forEach(function (g) { seg(g.a, g.b); });
+    });
+    // Una sola línea por posición (alineada con varios elementos: se alarga hasta abarcarlos).
+    var merged = {};
+    return out.filter(function (ln) {
+      if (ln.gap) return true;
+      var k = (ln.v ? "v" : "h") + Math.round(ln.pos * 2), m = merged[k];
+      if (!m) { merged[k] = ln; return true; }
+      m.from = Math.min(m.from, ln.from);
+      m.to = Math.max(m.to, ln.to);
+      m.center = m.center || ln.center;
+      return false;
+    });
+  }
+
   function initials(name) {
     return name.trim().split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase();
   }
@@ -100,6 +201,9 @@
   function seatingPlan(container, wedding, opts) {
     opts = opts || {};
     var ro = !!opts.readOnly;
+    var admin = !!opts.admin && !ro; // superadmin: puede cambiar el tamaño de los elementos
+    var grid = false;
+    try { grid = !ro && localStorage.getItem("lamore.plan.grid") === "1"; } catch (err) { /* sin almacenamiento */ }
     var tables = [], guests = [];
     var selGuest = null, selTable = null;
     var filter = "pending", query = "", tab = "invitados";
@@ -134,9 +238,15 @@
     // ---------- Estructura ----------
     var stats = el("p", { className: "plan__stats" });
     var printBtn = el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Imprimir plano" });
-    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [printBtn])]);
+    var gridBtn = ro ? null : el("button", {
+      type: "button", className: "btn btn--sm btn--ghost plan__grid-btn", "aria-pressed": String(grid),
+      title: "Mostrar una retícula y encajar los elementos en ella", text: "Retícula"
+    });
+    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [gridBtn, printBtn])]);
 
     var stage = el("div", { className: "plan__stage" });
+    var gridLayer = el("div", { className: "plan__grid", "aria-hidden": "true" });
+    var guideLayer = el("div", { className: "plan__guides", "aria-hidden": "true" });
     var floor = el("div", { className: "plan__floor", "aria-label": "Plano del salón" }, [stage]);
     var inspector = el("div", { className: "plan__inspector" });
     var hint = el("p", { className: "plan__hint", role: "status" });
@@ -185,7 +295,10 @@
     var tray = el("div", { className: "plan__tray" }, [trayHead, paneGuests, paneElems]);
     var legend = el("p", { className: "plan__legend" }, [
       ro ? "Toca una mesa o a un invitado para ver los detalles. Letras junto a la silla: "
-        : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). Letras junto a la silla: ",
+        : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). " +
+          "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre); con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
+          (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción). " : "") +
+          "Letras junto a la silla: ",
       el("b", { text: "V" }), " vegetariano · ", el("b", { text: "VG" }), " vegano · ", el("b", { text: "SG" }), " sin gluten · ",
       el("b", { text: "N" }), " infantil · ", el("b", { text: "!" }), " alergias."
     ]);
@@ -213,7 +326,40 @@
     // ---------- Escala del salón ----------
     function rescale() {
       var w = floor.clientWidth;
-      if (w) stage.style.transform = "scale(" + w / STAGE_W + ")";
+      if (!w) return;
+      stage.style.transform = "scale(" + w / STAGE_W + ")";
+      stage.style.setProperty("--inv", String(STAGE_W / w)); // tiradores y guías del mismo grosor a cualquier escala
+    }
+    function inv() { return floor.clientWidth ? STAGE_W / floor.clientWidth : 1; }
+
+    // Posición a la que salta un elemento al moverlo: retícula, o bordes / centros / separaciones de los demás.
+    function others(t) { return tables.filter(function (o) { return o !== t; }).map(function (o) { return boxOf(o, o.x, o.y); }); }
+    function snapPos(t, x, y, free) {
+      if (free) return { x: x, y: y };
+      if (grid) return { x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID };
+      var mv = boxOf(t, x, y), boxes = others(t), th = SNAP_PX * inv();
+      return { x: x + axisDelta(mv, boxes, AX.x, th), y: y + axisDelta(mv, boxes, AX.y, th) };
+    }
+    // Un borde que se mueve al redimensionar: encaja con bordes / centros de los demás o con la retícula.
+    function snapEdge(v, ax, t, free) {
+      if (free) return v;
+      if (grid) return Math.round(v / GRID) * GRID;
+      var K = AX[ax], th = SNAP_PX * inv(), best = null;
+      var targets = [K.mid];
+      others(t).forEach(function (o) { targets.push(o[K.lo], o[K.c], o[K.hi]); });
+      targets.forEach(function (tg) { if (Math.abs(tg - v) <= th && (best === null || Math.abs(tg - v) < Math.abs(best - v))) best = tg; });
+      return best === null ? v : best;
+    }
+    function drawGuides(t) {
+      guideLayer.textContent = "";
+      if (!t) return;
+      guideLines(boxOf(t, t.x, t.y), others(t)).forEach(function (ln) {
+        var n = el("div", { className: "plan__guide " + (ln.v ? "is-v" : "is-h") + (ln.gap ? " is-gap" : "") + (ln.center ? " is-center" : "") });
+        n.style[ln.v ? "left" : "top"] = ln.pos + "px";
+        n.style[ln.v ? "top" : "left"] = ln.from + "px";
+        n.style[ln.v ? "height" : "width"] = Math.max(0, ln.to - ln.from) + "px";
+        guideLayer.appendChild(n);
+      });
     }
     if (window.ResizeObserver) new ResizeObserver(rescale).observe(floor);
     else window.addEventListener("resize", rescale);
@@ -334,12 +480,28 @@
       } else {
         node.appendChild(el("div", { className: "ptable__top" }, [el("strong", { text: tableName(t) })]));
       }
+      // Marco con tiradores para cambiar el tamaño (solo superadmin, elemento seleccionado).
+      if (admin && selTable === t.id) {
+        node.appendChild(el("span", { className: "ptable__frame", "aria-hidden": "true" }));
+        (t.kind === "redonda" ? ["nw", "ne", "sw", "se"] : ["nw", "n", "ne", "e", "se", "s", "sw", "w"]).forEach(function (d) {
+          node.appendChild(el("span", { className: "ptable__handle ptable__handle--" + d, "data-handle": d, "aria-hidden": "true" }));
+        });
+      }
       return node;
+    }
+    function redrawNode(t, node) {
+      var fresh = tableNode(t);
+      if (node.classList.contains("is-dragging")) fresh.classList.add("is-dragging");
+      node.replaceWith(fresh);
+      return fresh;
     }
 
     function renderFloor() {
       stage.textContent = "";
+      if (grid) stage.appendChild(gridLayer);
       tables.forEach(function (t) { stage.appendChild(tableNode(t)); });
+      guideLayer.textContent = "";
+      stage.appendChild(guideLayer);
       if (!tables.length) {
         stage.appendChild(el("p", { className: "plan__floor-empty" }, [
           el("span", { text: "El salón está vacío" }),
@@ -494,9 +656,22 @@
         var tname = el("input", { type: "text", maxlength: 60, value: t.name, placeholder: KINDS[t.kind].label });
         var seats = isTable(t) ? el("input", { type: "number", min: 2, max: 30, step: 1, value: t.seats }) : null;
         var seated = seatedAt(t.id).sort(function (a, b) { return a.seat - b.seat; });
+        var sz = size(t), L = limits(t), round = t.kind === "redonda";
+        var wIn = admin ? el("input", { type: "number", min: L.minW, max: L.maxW, step: 1, value: Math.round(sz.w) }) : null;
+        var hIn = admin && !round ? el("input", { type: "number", min: L.minH, max: L.maxH, step: 1, value: Math.round(sz.h) }) : null;
+        var sizeBox = admin ? el("div", { className: "plan__size" }, [
+          el("div", { className: "plan__card-row" + (hIn ? "" : " plan__card-row--one") }, [
+            field(round ? "Diámetro" : "Ancho", wIn), hIn ? field("Alto", hIn) : null
+          ]),
+          el("p", { className: "plan__card-sub" }, [
+            "También puedes tirar de los bordes en el plano. ",
+            t.w || t.h ? el("button", { type: "button", className: "plan__link", "data-autosize": t.id, text: "Tamaño automático" }) : null
+          ])
+        ]) : null;
         inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + seated.length + " de " + t.seats + " plazas" : "")).concat([
           el("div", { className: "plan__card-row" + (seats ? " plan__card-row--table" : " plan__card-row--one") }, [field("Nombre", tname), seats ? field("Plazas", seats) : null]),
+          sizeBox,
           seatedList(t, true),
           el("div", { className: "plan__card-actions" }, [
             el("button", { type: "submit", className: "btn btn--sm", text: "Guardar" }),
@@ -517,9 +692,16 @@
               sb.from("wedding_guests").update({ table_id: null, seat: null }).eq("table_id", t.id).gte("seat", n)
                 .then(function (r) { if (r.error) fail(r.error); });
             }
-            var c = clamp(Object.assign({}, t, { seats: n }), t.x, t.y);
-            patch.x = c.x; patch.y = c.y;
           }
+          if (wIn) {
+            var nw = Math.round(Number(wIn.value)), nh = hIn ? Math.round(Number(hIn.value)) : 0;
+            if (!nw || (hIn && !nh)) { toast("Indica un tamaño.", true); return wIn.focus(); }
+            var L2 = limits(Object.assign({}, t, patch));
+            if (nw !== Math.round(sz.w)) patch.w = lim(nw, L2.minW, L2.maxW);
+            if (hIn && nh !== Math.round(sz.h)) patch.h = lim(nh, L2.minH, L2.maxH);
+          }
+          var c = clamp(Object.assign({}, t, patch), t.x, t.y);
+          if (c.x !== t.x || c.y !== t.y) { patch.x = c.x; patch.y = c.y; }
           update("wedding_tables", t, patch, "Mesa guardada.");
         });
       }
@@ -634,6 +816,12 @@
       var b = e.target.closest("[data-add]");
       if (b) addElement(b.getAttribute("data-add"));
     });
+    if (gridBtn) gridBtn.addEventListener("click", function () {
+      grid = !grid;
+      gridBtn.setAttribute("aria-pressed", String(grid));
+      try { localStorage.setItem("lamore.plan.grid", grid ? "1" : "0"); } catch (err) { /* sin almacenamiento */ }
+      renderFloor();
+    });
     printBtn.addEventListener("click", function () {
       document.body.classList.add("printing-plan");
       window.print();
@@ -674,6 +862,12 @@
       if (e.target.closest("[data-close]")) { selGuest = null; selTable = null; return render(); }
       if ((b = e.target.closest("[data-unseat]"))) return unseat(b.getAttribute("data-unseat"));
       if ((b = e.target.closest("[data-pick]"))) { selGuest = b.getAttribute("data-pick"); selTable = null; return render(); }
+      if ((b = e.target.closest("[data-autosize]"))) {
+        var at = byId(tables, b.getAttribute("data-autosize"));
+        if (!at) return;
+        var ac = clamp(Object.assign({}, at, { w: null, h: null }), at.x, at.y);
+        return update("wedding_tables", at, { w: null, h: null, x: ac.x, y: ac.y }, "Tamaño automático.");
+      }
       if ((b = e.target.closest("[data-delguest]"))) {
         var g = byId(guests, b.getAttribute("data-delguest"));
         if (!g || !confirm("¿Eliminar a " + g.name + " de la lista de invitados?")) return;
@@ -729,6 +923,32 @@
     });
 
     // Mover mesas con el puntero (ratón y táctil) y tocar mesas/sillas.
+    // Con los tiradores (superadmin): cambiar el tamaño dejando fijo el lado / la esquina contraria.
+    function resizeStep(d, dx, dy, free, keep) {
+      var t = d.t, b = d.box0, L = limits(t);
+      var hx = /e/.test(d.dir) ? "e" : /w/.test(d.dir) ? "w" : "", hy = /s/.test(d.dir) ? "s" : /n/.test(d.dir) ? "n" : "";
+      var l = b.l, r = b.r, tp = b.t, bt = b.b, w0 = b.r - b.l, h0 = b.b - b.t;
+      if (hx === "e") r = snapEdge(b.r + dx, "x", t, free);
+      if (hx === "w") l = snapEdge(b.l + dx, "x", t, free);
+      if (hy === "s") bt = snapEdge(b.b + dy, "y", t, free);
+      if (hy === "n") tp = snapEdge(b.t + dy, "y", t, free);
+      var w = r - l, h = bt - tp;
+      if (t.kind === "redonda") {
+        w = h = lim(hx && hy ? Math.max(w, h) : hx ? w : h, L.minW, L.maxW);
+      } else {
+        if (keep && hx && hy) { var f = Math.max(w / w0, h / h0); w = w0 * f; h = h0 * f; }
+        w = lim(w, L.minW, L.maxW);
+        h = lim(h, L.minH, L.maxH);
+      }
+      w = Math.round(w); h = Math.round(h);
+      var cx = hx === "w" ? b.r - w / 2 : hx === "e" ? b.l + w / 2 : b.cx;
+      var cy = hy === "n" ? b.b - h / 2 : hy === "s" ? b.t + h / 2 : b.cy;
+      t.w = w;
+      t.h = t.kind === "redonda" ? null : h;
+      var c = clamp(t, cx, cy);
+      t.x = c.x; t.y = c.y;
+    }
+
     var drag = null;
     stage.addEventListener("pointerdown", function (e) {
       if (e.button !== 0) return;
@@ -736,25 +956,49 @@
       if (!node || e.target.closest(".pseat.is-taken")) return;
       var t = byId(tables, node.getAttribute("data-table"));
       var scale = floor.clientWidth / STAGE_W;
-      drag = { t: t, node: node, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, scale: scale, moved: false, target: e.target };
+      var handle = admin && e.target.closest("[data-handle]");
+      drag = { t: t, node: node, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, w: t.w, h: t.h, scale: scale, moved: false, target: e.target };
+      if (handle) {
+        // El nodo se vuelve a pintar en cada paso: la captura va en el salón.
+        drag.dir = handle.getAttribute("data-handle");
+        drag.box0 = boxOf(t, t.x, t.y);
+        e.preventDefault();
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
+        return;
+      }
       try { node.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
     });
     stage.addEventListener("pointermove", function (e) {
       if (!drag || ro) return;
       var dx = (e.clientX - drag.sx) / drag.scale, dy = (e.clientY - drag.sy) / drag.scale;
-      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < (drag.dir ? 1 : 5)) return;
       drag.moved = true;
+      if (drag.dir) {
+        resizeStep(drag, dx, dy, e.altKey, e.shiftKey);
+        drag.node = redrawNode(drag.t, drag.node);
+        drawGuides(drag.t);
+        return;
+      }
       drag.node.classList.add("is-dragging");
-      var c = clamp(drag.t, drag.x + dx, drag.y + dy), s = size(drag.t);
+      var p = snapPos(drag.t, drag.x + dx, drag.y + dy, e.altKey);
+      var c = clamp(drag.t, p.x, p.y), s = size(drag.t);
       drag.t.x = c.x; drag.t.y = c.y;
       drag.node.style.left = c.x - s.w / 2 + "px";
       drag.node.style.top = c.y - s.h / 2 + "px";
+      drawGuides(drag.t);
     });
     function endDrag() {
       if (!drag) return;
       var d = drag;
       drag = null;
       d.node.classList.remove("is-dragging");
+      guideLayer.textContent = "";
+      if (d.dir) {
+        if (d.moved && (d.t.w !== d.w || d.t.h !== d.h || d.t.x !== d.x || d.t.y !== d.y)) {
+          update("wedding_tables", d.t, { w: d.t.w, h: d.t.h, x: d.t.x, y: d.t.y }, "Tamaño guardado.");
+        }
+        return;
+      }
       if (d.moved) {
         if (d.t.x !== d.x || d.t.y !== d.y) update("wedding_tables", d.t, { x: d.t.x, y: d.t.y });
         return;
@@ -768,7 +1012,7 @@
     }
     stage.addEventListener("pointerup", endDrag);
     stage.addEventListener("pointercancel", function () {
-      if (drag) { drag.t.x = drag.x; drag.t.y = drag.y; drag = null; renderFloor(); }
+      if (drag) { Object.assign(drag.t, { x: drag.x, y: drag.y, w: drag.w, h: drag.h }); drag = null; renderFloor(); }
     });
 
     // Tocar a un invitado ya sentado: abrir su ficha.
@@ -782,8 +1026,43 @@
       selTable = null;
       render();
     });
+    // Flechas: mover el elemento con foco de 1 en 1 (Mayús: 10; con retícula, de casilla en casilla).
+    var ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    var nudgeTimer = null, nudged = null;
+    function saveNudge() {
+      clearTimeout(nudgeTimer);
+      var n = nudged;
+      nudged = null;
+      guideLayer.textContent = "";
+      if (!n || (n.t.x === n.x && n.t.y === n.y)) return;
+      var focused = stage.contains(document.activeElement);
+      update("wedding_tables", n.t, { x: n.t.x, y: n.t.y });
+      var again = focused && stage.querySelector('[data-table="' + n.t.id + '"]');
+      if (again) again.focus();
+    }
     stage.addEventListener("keydown", function (e) {
       var node = e.target.closest("[data-table]");
+      if (node && !ro && ARROWS[e.key]) {
+        e.preventDefault();
+        var t = byId(tables, node.getAttribute("data-table")), a = ARROWS[e.key];
+        if (!t) return;
+        if (!nudged || nudged.t !== t) { saveNudge(); nudged = { t: t, x: t.x, y: t.y }; }
+        var nx = t.x, ny = t.y;
+        if (grid && !e.shiftKey) {
+          nx = a[0] ? (Math.round(t.x / GRID) + a[0]) * GRID : t.x;
+          ny = a[1] ? (Math.round(t.y / GRID) + a[1]) * GRID : t.y;
+        } else {
+          var step = e.shiftKey ? 10 : 1;
+          nx += a[0] * step; ny += a[1] * step;
+        }
+        var c = clamp(t, nx, ny);
+        t.x = c.x; t.y = c.y;
+        redrawNode(t, node).focus();
+        drawGuides(t);
+        clearTimeout(nudgeTimer);
+        nudgeTimer = setTimeout(saveNudge, 600);
+        return;
+      }
       if (!node || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();
       var id = node.getAttribute("data-table");
