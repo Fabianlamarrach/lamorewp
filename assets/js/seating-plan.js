@@ -47,10 +47,21 @@
   function meters(units) {
     return (units * CM / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
   }
-  // Mesa rectangular con una silla en cada cabecera (hacen falta al menos 3 plazas).
-  function hasHeads(t) { return t.kind === "rectangular" && !!t.head_seats && t.seats >= 3; }
+  // Sillas en las cabeceras de una mesa rectangular (hacen falta al menos 3 plazas).
+  // Con «ambas» y plazas impares solo cabe una, la izquierda: así los lados largos quedan iguales.
+  var HEADS = {
+    ninguna: "Sin sillas en las cabeceras", izquierda: "Una silla en la cabecera izquierda",
+    derecha: "Una silla en la cabecera derecha", ambas: "Una silla en cada cabecera"
+  };
+  function heads(t) {
+    var hs = t.kind === "rectangular" && t.seats >= 3 ? t.head_side || "ninguna" : "ninguna";
+    if (hs === "ambas") return t.seats % 2 ? { l: true, r: false, n: 1 } : { l: true, r: true, n: 2 };
+    if (hs === "izquierda") return { l: true, r: false, n: 1 };
+    if (hs === "derecha") return { l: false, r: true, n: 1 };
+    return { l: false, r: false, n: 0 };
+  }
   // Sillas en los lados largos (el resto van en las cabeceras).
-  function sideSeats(t) { return hasHeads(t) ? t.seats - 2 : t.seats; }
+  function sideSeats(t) { return t.seats - heads(t).n; }
 
   // Tamaño mínimo / máximo de cada elemento (para que quepan sillas y platos).
   function limits(t) {
@@ -79,9 +90,9 @@
       var a = (i / t.seats) * Math.PI * 2 - Math.PI / 2, r = s.w / 2 + 15;
       return { x: Math.cos(a) * r, y: Math.sin(a) * r, rot: a * 180 / Math.PI + 90 };
     }
-    var side = sideSeats(t);
-    // Cabeceras: las dos últimas plazas, izquierda y derecha, mirando a la mesa.
-    if (i >= side) return i === side ? { x: -s.w / 2 - 15, y: 0, rot: -90 } : { x: s.w / 2 + 15, y: 0, rot: 90 };
+    var hd = heads(t), side = t.seats - hd.n;
+    // Cabeceras: las últimas plazas (primero la izquierda), mirando a la mesa.
+    if (i >= side) return hd.l && i === side ? { x: -s.w / 2 - 15, y: 0, rot: -90 } : { x: s.w / 2 + 15, y: 0, rot: 90 };
     var n = Math.ceil(side / 2), top = i < n, j = top ? i : i - n, step = (s.w - 16) / n;
     return { x: -s.w / 2 + 8 + step * (j + .5), y: top ? -s.h / 2 - 15 : s.h / 2 + 15, rot: top ? 0 : 180 };
   }
@@ -97,50 +108,68 @@
     return { x: p.x, y: p.y < 0 ? -s.h / 2 + 12 : s.h / 2 - 12 };
   }
 
-  // Distancia libre de este elemento a su vecino más cercano en cada dirección
-  // (de borde a borde del tablero, solo si están enfrentados).
+  // Espacio que ocupa cada elemento con sus sillas: distancia del centro a cada lado.
+  // La silla llega 31 unidades (62 cm, con el respaldo) más allá del tablero.
+  var CHAIR = 31;
+  function footprint(t) {
+    var s = size(t), w = s.w / 2, h = s.h / 2;
+    if (t.kind === "redonda") return { l: w + CHAIR, r: w + CHAIR, t: h + CHAIR, b: h + CHAIR };
+    if (t.kind === "rectangular") {
+      var hd = heads(t), side = t.seats - hd.n, top = Math.ceil(side / 2), bottom = side - top;
+      return { l: w + (hd.l ? CHAIR : 0), r: w + (hd.r ? CHAIR : 0), t: h + (top ? CHAIR : 0), b: h + (bottom ? CHAIR : 0) };
+    }
+    return { l: w, r: w, t: h, b: h };
+  }
+
+  // Distancia libre de este elemento a su vecino más cercano en cada dirección, contando
+  // las sillas (del respaldo de la silla al otro elemento o a sus sillas). Solo si están enfrentados.
   function measureLines(mv, boxes) {
     var out = [];
     Object.keys(AX).forEach(function (ax) {
       var K = AX[ax], before = null, after = null;
       boxes.forEach(function (o) {
-        if (!(o[K.clo] < mv[K.chi] && o[K.chi] > mv[K.clo])) return;
-        if (o[K.hi] <= mv[K.lo] && (!before || o[K.hi] > before[K.hi])) before = o;
-        if (o[K.lo] >= mv[K.hi] && (!after || o[K.lo] < after[K.lo])) after = o;
+        if (!(o[K.fclo] < mv[K.fchi] && o[K.fchi] > mv[K.fclo])) return;
+        if (o[K.hi] <= mv[K.lo] && (!before || o[K.fhi] > before[K.fhi])) before = o;
+        if (o[K.lo] >= mv[K.hi] && (!after || o[K.flo] < after[K.flo])) after = o;
       });
-      [[before, before && before[K.hi], mv[K.lo]], [after, mv[K.hi], after && after[K.lo]]].forEach(function (m) {
-        var o = m[0];
-        if (!o || m[2] - m[1] < 1) return;
-        var lo = Math.max(o[K.clo], mv[K.clo]), hi = Math.min(o[K.chi], mv[K.chi]);
-        out.push({ measure: true, v: !K.v, pos: (lo + hi) / 2, from: m[1], to: m[2], label: meters(m[2] - m[1]) });
+      [[before, before, mv], [after, mv, after]].forEach(function (m) {
+        var o = m[0], A = m[1], B = m[2];
+        if (!o) return;
+        var lo = Math.max(o[K.fclo], mv[K.fclo]), hi = Math.min(o[K.fchi], mv[K.fchi]), gap = B[K.flo] - A[K.fhi];
+        if (gap >= 1) {
+          out.push({ measure: true, v: !K.v, pos: (lo + hi) / 2, from: A[K.fhi], to: B[K.flo], label: meters(gap) });
+        } else if (B[K.lo] - A[K.hi] >= 1) {
+          // Las sillas se tocan o se meten en el otro elemento: no queda paso.
+          out.push({ measure: true, tight: true, v: !K.v, pos: (lo + hi) / 2, from: A[K.hi], to: B[K.lo], label: "Sin paso" });
+        }
       });
     });
     return out;
   }
 
-  // Caja que ocupa (con sillas) para que no se salga del salón.
-  function extent(t) {
-    var s = size(t), pad = isTable(t) ? 30 : 0;
-    return { w: s.w / 2 + pad, h: s.h / 2 + pad };
-  }
+  // Que no se salga del salón (con sus sillas).
   function clamp(t, x, y) {
-    var e = extent(t);
+    var f = footprint(t);
     return {
-      x: Math.round(Math.min(STAGE_W - e.w - MARGIN, Math.max(e.w + MARGIN, x))),
-      y: Math.round(Math.min(STAGE_H - e.h - MARGIN, Math.max(e.h + MARGIN, y)))
+      x: Math.round(Math.min(STAGE_W - f.r - MARGIN, Math.max(f.l + MARGIN, x))),
+      y: Math.round(Math.min(STAGE_H - f.b - MARGIN, Math.max(f.t + MARGIN, y)))
     };
   }
 
   // ---------- Guías inteligentes (como en Photoshop) ----------
   // Caja del elemento (sin sillas) centrada en x, y.
+  // fl / fr / ft / fb: bordes contando las sillas (para medir distancias).
   function boxOf(t, x, y) {
-    var s = size(t);
-    return { l: x - s.w / 2, r: x + s.w / 2, t: y - s.h / 2, b: y + s.h / 2, cx: x, cy: y };
+    var s = size(t), f = footprint(t);
+    return {
+      l: x - s.w / 2, r: x + s.w / 2, t: y - s.h / 2, b: y + s.h / 2, cx: x, cy: y,
+      fl: x - f.l, fr: x + f.r, ft: y - f.t, fb: y + f.b
+    };
   }
-  // Para cada eje: borde inferior / superior, centro, y los bordes del eje cruzado.
+  // Para cada eje: borde inferior / superior, centro, y los bordes del eje cruzado (f…: con sillas).
   var AX = {
-    x: { lo: "l", hi: "r", c: "cx", clo: "t", chi: "b", mid: STAGE_W / 2, cross: STAGE_H, v: true },
-    y: { lo: "t", hi: "b", c: "cy", clo: "l", chi: "r", mid: STAGE_H / 2, cross: STAGE_W, v: false }
+    x: { lo: "l", hi: "r", c: "cx", clo: "t", chi: "b", flo: "fl", fhi: "fr", fclo: "ft", fchi: "fb", mid: STAGE_W / 2, cross: STAGE_H, v: true },
+    y: { lo: "t", hi: "b", c: "cy", clo: "l", chi: "r", flo: "ft", fhi: "fb", fclo: "fl", fchi: "fr", mid: STAGE_H / 2, cross: STAGE_W, v: false }
   };
 
   // Elementos en la misma fila (o columna) que mv, sus vecinos a cada lado y los huecos entre ellos.
@@ -330,7 +359,7 @@
     var legend = el("p", { className: "plan__legend" }, [
       ro ? "Toca una mesa o a un invitado para ver los detalles y la distancia a las mesas de alrededor. Letras junto a la silla: "
         : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). " +
-          "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre) y se ve la distancia en metros a los vecinos, de borde a borde de la mesa; con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
+          "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre) y se ve la distancia en metros a los vecinos, contando las sillas; con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
           (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción). " : "") +
           "Letras junto a la silla: ",
       el("b", { text: "V" }), " vegetariano · ", el("b", { text: "VG" }), " vegano · ", el("b", { text: "SG" }), " sin gluten · ",
@@ -392,7 +421,7 @@
       (measuresOnly ? [] : guideLines(mv, boxes)).concat(measureLines(mv, boxes)).forEach(function (ln) {
         var n = el("div", {
           className: "plan__guide " + (ln.v ? "is-v" : "is-h") + (ln.gap ? " is-gap" : "") + (ln.center ? " is-center" : "") +
-            (ln.measure ? " is-measure" : "")
+            (ln.measure ? " is-measure" : "") + (ln.tight ? " is-tight" : "")
         }, ln.label ? [el("span", { className: "plan__measure", text: ln.label })] : null);
         n.style[ln.v ? "left" : "top"] = ln.pos + "px";
         n.style[ln.v ? "top" : "left"] = ln.from + "px";
@@ -701,8 +730,17 @@
         // Las medidas se muestran en centímetros (1 unidad del plano = CM cm).
         var wIn = admin ? el("input", { type: "number", min: L.minW * CM, max: L.maxW * CM, step: CM, value: Math.round(sz.w) * CM }) : null;
         var hIn = admin && !round ? el("input", { type: "number", min: L.minH * CM, max: L.maxH * CM, step: CM, value: Math.round(sz.h) * CM }) : null;
-        var heads = t.kind === "rectangular" ? el("input", { type: "checkbox" }) : null;
-        if (heads) heads.checked = !!t.head_seats;
+        var headSel = t.kind === "rectangular" ? select(HEADS, t.head_side || "ninguna") : null;
+        var headNote = el("p", { className: "plan__card-sub" });
+        // Aviso: con «ambas» y plazas impares queda una sola cabecera.
+        var noteHeads = function () {
+          var n = Number(seats.value);
+          headNote.textContent = headSel.value === "ambas" && n % 2
+            ? "Con " + n + " plazas (impar) solo cabe una cabecera, la izquierda, para que los lados queden iguales. Elige «derecha» si la quieres al otro lado."
+            : headSel.value !== "ninguna" && n < 3 ? "Con cabeceras hacen falta al menos 3 plazas." : "";
+          headNote.hidden = !headNote.textContent;
+        };
+        if (headSel) { noteHeads(); headSel.addEventListener("change", noteHeads); seats.addEventListener("input", noteHeads); }
         var sizeBox = admin ? el("div", { className: "plan__size" }, [
           el("div", { className: "plan__card-row" + (hIn ? "" : " plan__card-row--one") }, [
             field(round ? "Diámetro (cm)" : "Ancho (cm)", wIn), hIn ? field("Fondo (cm)", hIn) : null
@@ -715,7 +753,8 @@
         inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + seated.length + " de " + t.seats + " plazas" : "")).concat([
           el("div", { className: "plan__card-row" + (seats ? " plan__card-row--table" : " plan__card-row--one") }, [field("Nombre", tname), seats ? field("Plazas", seats) : null]),
-          heads ? el("label", { className: "plan__check" }, [heads, el("span", { text: "Sillas en las cabeceras (una en cada extremo)" })]) : null,
+          headSel ? field("Cabeceras", headSel) : null,
+          headSel ? headNote : null,
           sizeBox,
           seatedList(t, true),
           el("div", { className: "plan__card-actions" }, [
@@ -738,9 +777,9 @@
                 .then(function (r) { if (r.error) fail(r.error); });
             }
           }
-          if (heads) {
-            if (heads.checked && patch.seats < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return seats.focus(); }
-            patch.head_seats = heads.checked;
+          if (headSel) {
+            if (headSel.value !== "ninguna" && patch.seats < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return seats.focus(); }
+            patch.head_side = headSel.value;
           }
           if (wIn) {
             var nw = Math.round(Number(wIn.value) / CM), nh = hIn ? Math.round(Number(hIn.value) / CM) : 0;
