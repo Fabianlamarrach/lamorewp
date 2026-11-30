@@ -9,6 +9,14 @@
   // Clave publicable: está pensada para ir en el navegador (la seguridad la da RLS).
   var SUPABASE_KEY = "sb_publishable_1m4S9jup1LvVQUGAtW8T3w_JD_PMfnm";
 
+  // En localhost se usa el Supabase local (`npm run local:start`), con sus usuarios de prueba
+  // (supabase/seed.sql). Para probar en local contra producción: localStorage "lamore.db" = "remote".
+  var isLocalHost = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  if (isLocalHost && localStorage.getItem("lamore.db") !== "remote") {
+    SUPABASE_URL = "http://127.0.0.1:55321";
+    SUPABASE_KEY = "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"; // clave por defecto de la CLI, solo local
+  }
+
   var ROLES = { SUPERADMIN: "superadmin", PAREJA: "pareja" };
   var REMEMBER_KEY = "lamore.remember";
   var CACHE_KEY = "lamore.me"; // copia del perfil para pintar la cabecera sin esperar a la red

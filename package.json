@@ -6,6 +6,10 @@
     "web:deploy": "npx --yes wrangler@4 deploy",
     "db:migrate": "node scripts/supabase-migrate.mjs",
     "db:new": "node scripts/supabase-migrate.mjs --new",
-    "db:admin": "node scripts/make-admin.mjs"
+    "db:admin": "node scripts/make-admin.mjs",
+    "local:start": "supabase start",
+    "local:stop": "supabase stop",
+    "local:reset": "supabase db reset",
+    "local:web": "python3 -m http.server 8000 --bind 127.0.0.1"
   }
 }
