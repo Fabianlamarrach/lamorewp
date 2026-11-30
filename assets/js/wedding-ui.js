@@ -54,8 +54,9 @@
     ["Enviar el cronograma del día a proveedores", 7]
   ];
 
-  var money = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
-  var money0 = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  // Importes en pesos colombianos (COP): sin decimales salvo que el importe los tenga.
+  var money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  var money0 = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
   // ---------- Utilidades ----------
   function el(tag, props, children) {
@@ -197,7 +198,7 @@
       venue: input("venue", "text", { maxlength: 200, placeholder: "Iglesia, juzgado, finca…" }),
       reception_venue: input("reception_venue", "text", { maxlength: 200, placeholder: "Si es distinto del de la ceremonia" }),
       guests_estimated: input("guests_estimated", "number", { min: 0, step: 1, inputmode: "numeric" }),
-      budget_total: input("budget_total", "number", { min: 0, step: 100, inputmode: "decimal" })
+      budget_total: input("budget_total", "number", { min: 0, step: "any", inputmode: "decimal" })
     };
     if (opts.admin) {
       i.contact_email = input("contact_email", "email", { maxlength: 254, autocomplete: "off" });
@@ -222,7 +223,7 @@
       ]),
       el("div", { className: "form__row" }, [field("Lugar de la ceremonia", i.venue), field("Lugar del banquete", i.reception_venue)]),
       el("div", { className: "form__row form__row--3" }, [
-        field("Ciudad", i.city), field("Invitados previstos", i.guests_estimated), field("Presupuesto total (€)", i.budget_total)
+        field("Ciudad", i.city), field("Invitados previstos", i.guests_estimated), field("Presupuesto total (COP)", i.budget_total)
       ]),
       opts.admin ? el("div", { className: "form__row" }, [field("Estado", i.status), field("Planner", i.planner_id)]) : null,
       el("div", null, [btn])
@@ -325,9 +326,9 @@
       concept: input("concept", "text", { maxlength: 200, required: true, placeholder: "Ej.: menú, fotógrafo, DJ…" }),
       vendor: input("vendor", "text", { maxlength: 200 }),
       bank_account: input("bank_account", "text", { maxlength: 100, autocomplete: "off", spellcheck: "false", placeholder: "ES00 0000 0000 0000 0000 0000" }),
-      estimated: input("estimated", "number", { min: 0, step: "0.01", inputmode: "decimal", required: true }),
-      actual: input("actual", "number", { min: 0, step: "0.01", inputmode: "decimal" }),
-      paid: input("paid", "number", { min: 0, step: "0.01", inputmode: "decimal" }),
+      estimated: input("estimated", "number", { min: 0, step: "any", inputmode: "decimal", required: true }),
+      actual: input("actual", "number", { min: 0, step: "any", inputmode: "decimal" }),
+      paid: input("paid", "number", { min: 0, step: "any", inputmode: "decimal" }),
       due_date: input("due_date", "date"),
       notes: input("notes", "text", { maxlength: 2000 })
     };
@@ -344,7 +345,7 @@
       field("Cuenta bancaria para transferir (IBAN)", f.bank_account),
       el("label", { className: "check", for: contracted.id }, [contracted, el("span", { text: "Proveedor contratado" })]),
       el("div", { className: "form__row form__row--3" }, [
-        field("Estimado (€)", f.estimated), field("Coste real (€)", f.actual), field("Pagado (€)", f.paid)
+        field("Estimado (COP)", f.estimated), field("Coste real (COP)", f.actual), field("Pagado (COP)", f.paid)
       ]),
       field("Notas", f.notes),
       el("div", { className: "form__actions" }, [submit, cancel])
