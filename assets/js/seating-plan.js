@@ -39,9 +39,18 @@
   var SIDE_COLORS = { p1: "#a8586a", p2: "#4f6f8a", comun: "#94743a" };
 
   var GRID = 25, SNAP_PX = 6; // retícula (unidades del lienzo) y distancia de imán (píxeles de pantalla)
+  // Escala del plano: 1 unidad = 2 cm (silla ~48 cm, ~68 cm por comensal; salón de 20 x 12,5 m).
+  var CM = 2;
 
   function isTable(t) { return t.kind === "redonda" || t.kind === "rectangular"; }
   function lim(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  function meters(units) {
+    return (units * CM / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
+  }
+  // Mesa rectangular con una silla en cada cabecera (hacen falta al menos 3 plazas).
+  function hasHeads(t) { return t.kind === "rectangular" && !!t.head_seats && t.seats >= 3; }
+  // Sillas en los lados largos (el resto van en las cabeceras).
+  function sideSeats(t) { return hasHeads(t) ? t.seats - 2 : t.seats; }
 
   // Tamaño mínimo / máximo de cada elemento (para que quepan sillas y platos).
   function limits(t) {
@@ -49,7 +58,7 @@
       var m = Math.min(64 + t.seats * 4, Math.max(56, Math.ceil(t.seats * 16 / Math.PI + 24)));
       return { minW: m, maxW: 320, minH: m, maxH: 320 };
     }
-    if (t.kind === "rectangular") return { minW: Math.max(2, Math.ceil(t.seats / 2)) * 26 + 16, maxW: 640, minH: 36, maxH: 200 };
+    if (t.kind === "rectangular") return { minW: Math.max(2, Math.ceil(sideSeats(t) / 2)) * 26 + 16, maxW: 640, minH: 36, maxH: 200 };
     return { minW: 40, maxW: 900, minH: 20, maxH: 560 };
   }
 
@@ -58,7 +67,7 @@
     var L = limits(t);
     if (t.kind === "redonda") { var d = t.w ? lim(t.w, L.minW, L.maxW) : 64 + t.seats * 4; return { w: d, h: d }; }
     var auto = t.kind === "rectangular"
-      ? { w: Math.max(2, Math.ceil(t.seats / 2)) * 34 + 16, h: 54 }
+      ? { w: Math.max(2, Math.ceil(sideSeats(t) / 2)) * 34 + 16, h: 54 }
       : { w: KINDS[t.kind].w, h: KINDS[t.kind].h };
     return { w: t.w ? lim(t.w, L.minW, L.maxW) : auto.w, h: t.h ? lim(t.h, L.minH, L.maxH) : auto.h };
   }
@@ -70,7 +79,10 @@
       var a = (i / t.seats) * Math.PI * 2 - Math.PI / 2, r = s.w / 2 + 15;
       return { x: Math.cos(a) * r, y: Math.sin(a) * r, rot: a * 180 / Math.PI + 90 };
     }
-    var n = Math.ceil(t.seats / 2), top = i < n, j = top ? i : i - n, step = (s.w - 16) / n;
+    var side = sideSeats(t);
+    // Cabeceras: las dos últimas plazas, izquierda y derecha, mirando a la mesa.
+    if (i >= side) return i === side ? { x: -s.w / 2 - 15, y: 0, rot: -90 } : { x: s.w / 2 + 15, y: 0, rot: 90 };
+    var n = Math.ceil(side / 2), top = i < n, j = top ? i : i - n, step = (s.w - 16) / n;
     return { x: -s.w / 2 + 8 + step * (j + .5), y: top ? -s.h / 2 - 15 : s.h / 2 + 15, rot: top ? 0 : 180 };
   }
   // Plato (cubierto) de la silla i, sobre el mantel.
@@ -81,7 +93,29 @@
       return { x: Math.cos(a) * r, y: Math.sin(a) * r };
     }
     var p = seatPos(t, i);
+    if (i >= sideSeats(t)) return { x: p.x < 0 ? -s.w / 2 + 12 : s.w / 2 - 12, y: 0 };
     return { x: p.x, y: p.y < 0 ? -s.h / 2 + 12 : s.h / 2 - 12 };
+  }
+
+  // Distancia libre de este elemento a su vecino más cercano en cada dirección
+  // (de borde a borde del tablero, solo si están enfrentados).
+  function measureLines(mv, boxes) {
+    var out = [];
+    Object.keys(AX).forEach(function (ax) {
+      var K = AX[ax], before = null, after = null;
+      boxes.forEach(function (o) {
+        if (!(o[K.clo] < mv[K.chi] && o[K.chi] > mv[K.clo])) return;
+        if (o[K.hi] <= mv[K.lo] && (!before || o[K.hi] > before[K.hi])) before = o;
+        if (o[K.lo] >= mv[K.hi] && (!after || o[K.lo] < after[K.lo])) after = o;
+      });
+      [[before, before && before[K.hi], mv[K.lo]], [after, mv[K.hi], after && after[K.lo]]].forEach(function (m) {
+        var o = m[0];
+        if (!o || m[2] - m[1] < 1) return;
+        var lo = Math.max(o[K.clo], mv[K.clo]), hi = Math.min(o[K.chi], mv[K.chi]);
+        out.push({ measure: true, v: !K.v, pos: (lo + hi) / 2, from: m[1], to: m[2], label: meters(m[2] - m[1]) });
+      });
+    });
+    return out;
   }
 
   // Caja que ocupa (con sillas) para que no se salga del salón.
@@ -294,9 +328,9 @@
 
     var tray = el("div", { className: "plan__tray" }, [trayHead, paneGuests, paneElems]);
     var legend = el("p", { className: "plan__legend" }, [
-      ro ? "Toca una mesa o a un invitado para ver los detalles. Letras junto a la silla: "
+      ro ? "Toca una mesa o a un invitado para ver los detalles y la distancia a las mesas de alrededor. Letras junto a la silla: "
         : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). " +
-          "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre); con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
+          "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre) y se ve la distancia en metros a los vecinos, de borde a borde de la mesa; con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
           (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción). " : "") +
           "Letras junto a la silla: ",
       el("b", { text: "V" }), " vegetariano · ", el("b", { text: "VG" }), " vegano · ", el("b", { text: "SG" }), " sin gluten · ",
@@ -350,17 +384,24 @@
       targets.forEach(function (tg) { if (Math.abs(tg - v) <= th && (best === null || Math.abs(tg - v) < Math.abs(best - v))) best = tg; });
       return best === null ? v : best;
     }
-    function drawGuides(t) {
+    // Guías de alineación (al mover) y distancias a los vecinos. Sin mover: solo distancias.
+    function drawGuides(t, measuresOnly) {
       guideLayer.textContent = "";
       if (!t) return;
-      guideLines(boxOf(t, t.x, t.y), others(t)).forEach(function (ln) {
-        var n = el("div", { className: "plan__guide " + (ln.v ? "is-v" : "is-h") + (ln.gap ? " is-gap" : "") + (ln.center ? " is-center" : "") });
+      var mv = boxOf(t, t.x, t.y), boxes = others(t);
+      (measuresOnly ? [] : guideLines(mv, boxes)).concat(measureLines(mv, boxes)).forEach(function (ln) {
+        var n = el("div", {
+          className: "plan__guide " + (ln.v ? "is-v" : "is-h") + (ln.gap ? " is-gap" : "") + (ln.center ? " is-center" : "") +
+            (ln.measure ? " is-measure" : "")
+        }, ln.label ? [el("span", { className: "plan__measure", text: ln.label })] : null);
         n.style[ln.v ? "left" : "top"] = ln.pos + "px";
         n.style[ln.v ? "top" : "left"] = ln.from + "px";
         n.style[ln.v ? "height" : "width"] = Math.max(0, ln.to - ln.from) + "px";
         guideLayer.appendChild(n);
       });
     }
+    // En reposo: las distancias del elemento seleccionado.
+    function restGuides() { drawGuides(selTable && byId(tables, selTable), true); }
     if (window.ResizeObserver) new ResizeObserver(rescale).observe(floor);
     else window.addEventListener("resize", rescale);
 
@@ -500,8 +541,8 @@
       stage.textContent = "";
       if (grid) stage.appendChild(gridLayer);
       tables.forEach(function (t) { stage.appendChild(tableNode(t)); });
-      guideLayer.textContent = "";
       stage.appendChild(guideLayer);
+      restGuides();
       if (!tables.length) {
         stage.appendChild(el("p", { className: "plan__floor-empty" }, [
           el("span", { text: "El salón está vacío" }),
@@ -657,11 +698,14 @@
         var seats = isTable(t) ? el("input", { type: "number", min: 2, max: 30, step: 1, value: t.seats }) : null;
         var seated = seatedAt(t.id).sort(function (a, b) { return a.seat - b.seat; });
         var sz = size(t), L = limits(t), round = t.kind === "redonda";
-        var wIn = admin ? el("input", { type: "number", min: L.minW, max: L.maxW, step: 1, value: Math.round(sz.w) }) : null;
-        var hIn = admin && !round ? el("input", { type: "number", min: L.minH, max: L.maxH, step: 1, value: Math.round(sz.h) }) : null;
+        // Las medidas se muestran en centímetros (1 unidad del plano = CM cm).
+        var wIn = admin ? el("input", { type: "number", min: L.minW * CM, max: L.maxW * CM, step: CM, value: Math.round(sz.w) * CM }) : null;
+        var hIn = admin && !round ? el("input", { type: "number", min: L.minH * CM, max: L.maxH * CM, step: CM, value: Math.round(sz.h) * CM }) : null;
+        var heads = t.kind === "rectangular" ? el("input", { type: "checkbox" }) : null;
+        if (heads) heads.checked = !!t.head_seats;
         var sizeBox = admin ? el("div", { className: "plan__size" }, [
           el("div", { className: "plan__card-row" + (hIn ? "" : " plan__card-row--one") }, [
-            field(round ? "Diámetro" : "Ancho", wIn), hIn ? field("Alto", hIn) : null
+            field(round ? "Diámetro (cm)" : "Ancho (cm)", wIn), hIn ? field("Fondo (cm)", hIn) : null
           ]),
           el("p", { className: "plan__card-sub" }, [
             "También puedes tirar de los bordes en el plano. ",
@@ -671,6 +715,7 @@
         inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + seated.length + " de " + t.seats + " plazas" : "")).concat([
           el("div", { className: "plan__card-row" + (seats ? " plan__card-row--table" : " plan__card-row--one") }, [field("Nombre", tname), seats ? field("Plazas", seats) : null]),
+          heads ? el("label", { className: "plan__check" }, [heads, el("span", { text: "Sillas en las cabeceras (una en cada extremo)" })]) : null,
           sizeBox,
           seatedList(t, true),
           el("div", { className: "plan__card-actions" }, [
@@ -693,8 +738,12 @@
                 .then(function (r) { if (r.error) fail(r.error); });
             }
           }
+          if (heads) {
+            if (heads.checked && patch.seats < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return seats.focus(); }
+            patch.head_seats = heads.checked;
+          }
           if (wIn) {
-            var nw = Math.round(Number(wIn.value)), nh = hIn ? Math.round(Number(hIn.value)) : 0;
+            var nw = Math.round(Number(wIn.value) / CM), nh = hIn ? Math.round(Number(hIn.value) / CM) : 0;
             if (!nw || (hIn && !nh)) { toast("Indica un tamaño.", true); return wIn.focus(); }
             var L2 = limits(Object.assign({}, t, patch));
             if (nw !== Math.round(sz.w)) patch.w = lim(nw, L2.minW, L2.maxW);
@@ -992,7 +1041,7 @@
       var d = drag;
       drag = null;
       d.node.classList.remove("is-dragging");
-      guideLayer.textContent = "";
+      restGuides();
       if (d.dir) {
         if (d.moved && (d.t.w !== d.w || d.t.h !== d.h || d.t.x !== d.x || d.t.y !== d.y)) {
           update("wedding_tables", d.t, { w: d.t.w, h: d.t.h, x: d.t.x, y: d.t.y }, "Tamaño guardado.");
@@ -1033,7 +1082,7 @@
       clearTimeout(nudgeTimer);
       var n = nudged;
       nudged = null;
-      guideLayer.textContent = "";
+      restGuides();
       if (!n || (n.t.x === n.x && n.t.y === n.y)) return;
       var focused = stage.contains(document.activeElement);
       update("wedding_tables", n.t, { x: n.t.x, y: n.t.y });
