@@ -291,8 +291,54 @@
               <p id="d-meta"></p>
               <p id="d-account" class="detail-head__account"></p>
             </div>
-            <button type="button" class="btn btn--danger" id="d-delete" hidden>Eliminar boda</button>
+            <div class="detail-actions">
+              <button type="button" class="btn" id="d-share" aria-expanded="false" aria-controls="share-box">Compartir progreso</button>
+              <button type="button" class="btn btn--danger" id="d-delete" hidden>Eliminar boda</button>
+            </div>
           </div>
+
+          <!-- Enlace mágico: la pareja ve el progreso sin iniciar sesión -->
+          <section class="panel share-box" id="share-box" hidden>
+            <div class="share-box__head">
+              <div>
+                <h2>Enlace mágico para la pareja</h2>
+                <p class="panel__note">Quien tenga el enlace ve el progreso de la boda sin iniciar sesión, en solo lectura. Nunca se muestran correos, teléfonos ni notas internas.</p>
+              </div>
+              <button type="button" class="plan__close" id="share-close" aria-label="Cerrar">×</button>
+            </div>
+            <div class="form__message" id="share-message" role="status"></div>
+
+            <div id="share-empty">
+              <button type="button" class="btn" id="share-create">Generar enlace mágico</button>
+            </div>
+
+            <div id="share-ready" hidden>
+              <div class="share-box__link">
+                <label for="share-url" class="visually-hidden">Enlace para compartir</label>
+                <input id="share-url" type="text" readonly>
+                <button type="button" class="btn btn--sm" id="share-copy">Copiar</button>
+                <a class="btn btn--sm btn--ghost" id="share-whatsapp" target="_blank" rel="noopener">WhatsApp</a>
+                <a class="btn btn--sm btn--ghost" id="share-mail">Correo</a>
+                <a class="btn btn--sm btn--ghost" id="share-open" target="_blank" rel="noopener">Ver</a>
+              </div>
+              <fieldset class="share-box__options">
+                <legend>Qué se comparte</legend>
+                <label class="check"><input type="checkbox" checked disabled>
+                  <span><strong>Datos de la celebración</strong><br><small>Fecha, lugares, tipo de ceremonia y estado.</small></span></label>
+                <label class="check"><input type="checkbox" id="share-budget">
+                  <span><strong>Presupuesto por proveedor</strong><br><small>Si cada proveedor está contratado, lo pagado y los saldos pendientes por abonar.</small></span></label>
+                <label class="check"><input type="checkbox" id="share-seating">
+                  <span><strong>Organización de las mesas</strong><br><small>El salón con las mesas e invitados sentados (sin notas de invitados).</small></span></label>
+              </fieldset>
+              <p class="share-box__foot">
+                <span id="share-views"></span>
+                <span class="share-box__danger">
+                  <button type="button" class="btn btn--sm btn--ghost" id="share-regen">Generar uno nuevo</button>
+                  <button type="button" class="btn btn--sm btn--danger" id="share-revoke">Desactivar enlace</button>
+                </span>
+              </p>
+            </div>
+          </section>
 
           <div class="stats" id="d-stats"></div>
 

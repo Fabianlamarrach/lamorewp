@@ -9,6 +9,8 @@
    - Invitados: se arrastran a una mesa o a una silla concreta
      (en móvil: tocar invitado y después mesa o silla).
    - Al tocar una mesa o un invitado se abre su ficha flotante.
+   - opts.readOnly + opts.data ({ tables, guests }): solo mirar (sin
+     bandeja ni edición); lo usa la página del enlace compartido.
    Necesita session.js y wedding-ui.js. Textos de usuario siempre
    con textContent.
    ========================================================== */
@@ -95,7 +97,9 @@
     return m ? { text: m[1], num: true } : { text: name || "Mesa", num: false };
   }
 
-  function seatingPlan(container, wedding) {
+  function seatingPlan(container, wedding, opts) {
+    opts = opts || {};
+    var ro = !!opts.readOnly;
     var tables = [], guests = [];
     var selGuest = null, selTable = null;
     var filter = "pending", query = "", tab = "invitados";
@@ -180,14 +184,15 @@
 
     var tray = el("div", { className: "plan__tray" }, [trayHead, paneGuests, paneElems]);
     var legend = el("p", { className: "plan__legend" }, [
-      "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). Letras junto a la silla: ",
+      ro ? "Toca una mesa o a un invitado para ver los detalles. Letras junto a la silla: "
+        : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). Letras junto a la silla: ",
       el("b", { text: "V" }), " vegetariano · ", el("b", { text: "VG" }), " vegano · ", el("b", { text: "SG" }), " sin gluten · ",
       el("b", { text: "N" }), " infantil · ", el("b", { text: "!" }), " alergias."
     ]);
     var toastBox = el("div", { className: "plan__toast", role: "status" });
     var printList = el("div", { className: "plan__print" });
 
-    var root = el("div", { className: "plan" }, [toolbar, room, tray, legend, toastBox, printList]);
+    var root = el("div", { className: "plan" + (ro ? " plan--readonly" : "") }, [toolbar, room, ro ? null : tray, legend, toastBox, printList]);
     container.textContent = "";
     container.appendChild(root);
 
@@ -284,7 +289,7 @@
     function tableNode(t) {
       var s = size(t), seated = seatedAt(t.id), full = isTable(t) && seated.length >= t.seats;
       var node = el("div", {
-        className: "ptable ptable--" + t.kind + (selTable === t.id ? " is-selected" : "") + (selGuest && isTable(t) ? " is-target" : "") +
+        className: "ptable ptable--" + t.kind + (selTable === t.id ? " is-selected" : "") + (selGuest && !ro && isTable(t) ? " is-target" : "") +
           (full ? " is-full" : ""),
         "data-table": t.id, tabindex: "0", role: "button",
         "aria-label": tableName(t) + (isTable(t) ? ", " + seated.length + " de " + t.seats + " plazas" : "")
@@ -307,7 +312,7 @@
             el("span", { className: "pseat__chair", "aria-hidden": "true" }),
             g ? el("span", { className: "pseat__av" }, [initials(g.name), m[1] ? el("span", { className: "pseat__menu", text: m[1] }) : null]) : null
           ]);
-          if (g) { seat.setAttribute("data-guest", g.id); seat.draggable = true; seat.style.setProperty("--c", gr.color); }
+          if (g) { seat.setAttribute("data-guest", g.id); seat.draggable = !ro; seat.style.setProperty("--c", gr.color); }
           seat.style.left = s.w / 2 + p.x + "px";
           seat.style.top = s.h / 2 + p.y + "px";
           seat.style.setProperty("--r", p.rot + "deg");
@@ -341,7 +346,7 @@
           el("small", { text: "Añade mesas desde la pestaña «Elementos» de abajo." })
         ]));
       }
-      floor.classList.toggle("is-picking", !!selGuest);
+      floor.classList.toggle("is-picking", !!selGuest && !ro);
       rescale();
     }
 
@@ -363,7 +368,7 @@
         [special, "menús especiales"]
       ].forEach(function (s) { stats.appendChild(el("span", null, [el("strong", { text: String(s[0]) }), " " + s[1]])); });
 
-      var g = selGuest && byId(guests, selGuest);
+      var g = !ro && selGuest && byId(guests, selGuest);
       hint.textContent = g ? "Toca una mesa o una silla libre para sentar a " + g.name + "." : "";
       hint.classList.toggle("is-visible", !!g);
     }
@@ -414,11 +419,47 @@
       ];
     }
 
+    function seatedList(t, editable) {
+      var seated = seatedAt(t.id).sort(function (a, b) { return a.seat - b.seat; });
+      if (!seated.length) return isTable(t) ? el("p", { className: "plan__card-sub", text: editable ? "Mesa vacía: arrastra invitados hasta ella." : "Mesa vacía." }) : null;
+      return el("ol", { className: "plan__seated" }, seated.map(function (x) {
+        var dot = el("span", { className: "plan__card-dot", "aria-hidden": "true" });
+        dot.style.background = groupOf(x).color;
+        return el("li", null, [
+          dot,
+          el("button", { type: "button", className: "plan__link", "data-pick": x.id, text: x.name }),
+          x.menu !== "normal" ? el("small", { text: MENUS[x.menu][0] }) : null,
+          editable ? el("button", { type: "button", className: "plan__close", "data-unseat": x.id, "aria-label": "Quitar a " + x.name, text: "×" }) : null
+        ]);
+      }));
+    }
+
+    // Ficha de solo lectura (enlace compartido).
+    function renderReadOnlyCard(t, g) {
+      var info = function (label, value) {
+        return value ? el("p", { className: "plan__card-info" }, [el("span", { text: label }), el("strong", { text: value })]) : null;
+      };
+      if (g) {
+        var at = g.table_id && byId(tables, g.table_id), gr = groupOf(g);
+        inspector.appendChild(el("div", { className: "plan__card" }, cardHead(g.name,
+          at ? "Sentado en " + tableName(at) + ", silla " + (g.seat + 1) : "Sin mesa todavía", gr.color).concat([
+          info("Grupo", gr.label),
+          info("Asistencia", RSVP[g.rsvp]),
+          g.menu !== "normal" ? info("Menú", MENUS[g.menu][0]) : null
+        ])));
+        return;
+      }
+      var n = seatedAt(t.id).length;
+      inspector.appendChild(el("div", { className: "plan__card" }, cardHead(tableName(t),
+        KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" : "")).concat([seatedList(t, false)])));
+    }
+
     function renderInspector() {
       inspector.textContent = "";
       var t = selTable && byId(tables, selTable);
       var g = selGuest && byId(guests, selGuest);
       room.classList.toggle("has-card", !!(t || g));
+      if (ro) { if (t || g) renderReadOnlyCard(t, g); return; }
 
       if (g) {
         var name = el("input", { type: "text", maxlength: 120, value: g.name });
@@ -456,16 +497,7 @@
         inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + seated.length + " de " + t.seats + " plazas" : "")).concat([
           el("div", { className: "plan__card-row" + (seats ? " plan__card-row--table" : " plan__card-row--one") }, [field("Nombre", tname), seats ? field("Plazas", seats) : null]),
-          seated.length ? el("ol", { className: "plan__seated" }, seated.map(function (x) {
-            var dot = el("span", { className: "plan__card-dot", "aria-hidden": "true" });
-            dot.style.background = groupOf(x).color;
-            return el("li", null, [
-              dot,
-              el("button", { type: "button", className: "plan__link", "data-pick": x.id, text: x.name }),
-              x.menu !== "normal" ? el("small", { text: MENUS[x.menu][0] }) : null,
-              el("button", { type: "button", className: "plan__close", "data-unseat": x.id, "aria-label": "Quitar a " + x.name, text: "×" })
-            ]);
-          })) : isTable(t) ? el("p", { className: "plan__card-sub", text: "Mesa vacía: arrastra invitados hasta ella." }) : null,
+          seatedList(t, true),
           el("div", { className: "plan__card-actions" }, [
             el("button", { type: "submit", className: "btn btn--sm", text: "Guardar" }),
             el("button", { type: "button", className: "btn btn--sm btn--danger", "data-deltable": t.id, text: "Eliminar" })
@@ -504,6 +536,13 @@
 
     // ---------- Datos ----------
     function load() {
+      if (opts.data) {
+        tables = opts.data.tables || [];
+        guests = opts.data.guests || [];
+        hasGroup = true;
+        render();
+        return Promise.resolve();
+      }
       return Promise.all([
         sb.from("wedding_tables").select("*").eq("wedding_id", wedding.id).order("created_at"),
         sb.from("wedding_guests").select("*").eq("wedding_id", wedding.id).order("created_at"),
@@ -532,7 +571,7 @@
 
     function seatGuest(gid, tid, seatIdx) {
       var g = byId(guests, gid), t = byId(tables, tid);
-      if (!g || !t) return;
+      if (ro || !g || !t) return;
       if (!isTable(t)) return toast("En «" + tableName(t) + "» no se sienta nadie.", true);
       if (seatIdx == null || guestAt(tid, seatIdx)) {
         if (g.table_id === tid && seatIdx == null) return;
@@ -658,7 +697,7 @@
     // Arrastrar invitados (escritorio): desde la bandeja o desde una silla ocupada.
     root.addEventListener("dragstart", function (e) {
       var c = e.target.closest && e.target.closest("[data-guest]");
-      if (!c) return;
+      if (ro || !c) return;
       e.dataTransfer.setData("text/plain", c.getAttribute("data-guest"));
       e.dataTransfer.effectAllowed = "move";
       floor.classList.add("is-picking");
@@ -701,7 +740,7 @@
       try { node.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
     });
     stage.addEventListener("pointermove", function (e) {
-      if (!drag) return;
+      if (!drag || ro) return;
       var dx = (e.clientX - drag.sx) / drag.scale, dy = (e.clientY - drag.sy) / drag.scale;
       if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
       drag.moved = true;
@@ -722,7 +761,8 @@
       }
       // Ha sido un toque, no un arrastre.
       var s = d.target.closest("[data-seat]");
-      if (selGuest) return seatGuest(selGuest, d.t.id, s ? Number(s.getAttribute("data-seat")) : null);
+      if (selGuest && !ro) return seatGuest(selGuest, d.t.id, s ? Number(s.getAttribute("data-seat")) : null);
+      selGuest = null;
       selTable = selTable === d.t.id ? null : d.t.id;
       render();
     }
@@ -737,7 +777,7 @@
       if (!s) return;
       var id = s.getAttribute("data-guest");
       // Con otra persona seleccionada: sentarla en esa mesa (en la primera silla libre).
-      if (selGuest && selGuest !== id) return seatGuest(selGuest, s.closest("[data-table]").getAttribute("data-table"), null);
+      if (selGuest && selGuest !== id && !ro) return seatGuest(selGuest, s.closest("[data-table]").getAttribute("data-table"), null);
       selGuest = selGuest === id ? null : id;
       selTable = null;
       render();
@@ -747,7 +787,8 @@
       if (!node || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();
       var id = node.getAttribute("data-table");
-      if (selGuest) return seatGuest(selGuest, id, null);
+      if (selGuest && !ro) return seatGuest(selGuest, id, null);
+      selGuest = null;
       selTable = selTable === id ? null : id;
       render();
     });

@@ -329,6 +329,7 @@
       due_date: input("due_date", "date"),
       notes: input("notes", "text", { maxlength: 2000 })
     };
+    var contracted = el("input", { type: "checkbox", id: id + "-contracted", name: "contracted" });
     var msg = el("div", { className: "form__message", role: "status" });
     var title = el("h3", { text: "Añadir partida" });
     var submit = el("button", { className: "btn", type: "submit", text: "Añadir" });
@@ -338,6 +339,7 @@
       msg,
       el("div", { className: "form__row" }, [field("Categoría", f.category), field("Concepto", f.concept)]),
       el("div", { className: "form__row" }, [field("Proveedor", f.vendor), field("Fecha de pago", f.due_date)]),
+      el("label", { className: "check", for: contracted.id }, [contracted, el("span", { text: "Proveedor contratado" })]),
       el("div", { className: "form__row form__row--3" }, [
         field("Estimado (€)", f.estimated), field("Coste real (€)", f.actual), field("Pagado (€)", f.paid)
       ]),
@@ -382,7 +384,10 @@
         var pending = (it.actual != null ? Number(it.actual) : Number(it.estimated)) - Number(it.paid);
         tbody.appendChild(el("tr", { className: it.id === editing ? "is-editing" : null }, [
           el("td", null, [el("strong", { text: it.concept }), el("small", { text: it.category + (it.notes ? " · " + it.notes : "") })]),
-          el("td", { text: it.vendor || "—" }),
+          el("td", null, [
+            el("span", { text: it.vendor || "—" }),
+            el("small", { className: it.contracted ? "ok" : null, text: it.contracted ? "Contratado" : "Sin contratar" })
+          ]),
           el("td", { className: "num", text: fmtMoney(it.estimated) }),
           el("td", { className: "num", text: fmtMoney(it.actual) }),
           el("td", { className: "num" }, [
@@ -449,7 +454,8 @@
         actual: act,
         paid: paid || 0,
         due_date: f.due_date.value || null,
-        notes: f.notes.value.trim()
+        notes: f.notes.value.trim(),
+        contracted: contracted.checked
       };
       var req = editing
         ? sb.from("budget_items").update(row).eq("id", editing)
@@ -473,6 +479,7 @@
         if (!it) return;
         editing = it.id;
         Object.keys(f).forEach(function (k) { f[k].value = it[k] == null ? "" : it[k]; });
+        contracted.checked = !!it.contracted;
         if (CATEGORIES.indexOf(it.category) === -1) f.category.appendChild(el("option", { value: it.category, text: it.category }));
         f.category.value = it.category;
         title.textContent = "Editar partida";

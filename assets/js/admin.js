@@ -6,7 +6,8 @@
      #nueva        alta de una boda (con o sin cuenta de pareja)
      #historial    bodas celebradas y canceladas
      #usuarios     roles y cuentas
-     #boda=<id>    detalle: datos, notas internas, tareas y presupuesto
+     #boda=<id>    detalle: datos, notas internas, tareas, presupuesto y
+                   enlace mágico para compartir el progreso con la pareja
    Los datos de usuario se pintan con textContent, nunca con innerHTML.
    ========================================================== */
 (function () {
@@ -489,6 +490,8 @@
     $("d-names").textContent = "Cargando…";
     ["d-meta", "d-account", "d-stats", "d-form", "d-budget", "d-tasks", "d-plan"].forEach(function (k) { $(k).textContent = ""; });
     $("d-delete").hidden = true;
+    toggleShareBox(false);
+    loadShare(id);
     notesForm.notes.value = "";
     notesForm.querySelector(".form__message").className = "form__message";
     selectDetailTab("datos");
@@ -512,6 +515,7 @@
       show("boda"); // marca en el menú «En curso» o «Historial»
       notesForm.notes.value = (res[1].data && res[1].data.notes) || "";
       renderDetail();
+      renderShare();
 
       var budget = ui.budget($("d-budget"), w, {
         onChange: function (items) { current.items = items; renderDetail(); }
@@ -547,6 +551,124 @@
       btn.disabled = false;
       if (r.error) ui.showMessage(box, auth.friendly(r.error), false);
       else ui.showMessage(box, "Notas guardadas.", true);
+    });
+  });
+
+  // ---------- Enlace mágico para compartir el progreso ----------
+  var share = { weddingId: null, link: null };
+
+  function shareUrl(token) { return new URL("../compartir.html#" + token, location.href).href; }
+  function shareSay(text, ok) { ui.showMessage($("share-message"), text, ok); }
+
+  function renderShare() {
+    var link = share.link;
+    var w = current && current.wedding;
+    $("share-message").className = "form__message";
+    $("share-empty").hidden = !!link;
+    $("share-ready").hidden = !link;
+    $("d-share").textContent = link ? "Enlace compartido" : "Compartir progreso";
+    $("d-share").classList.toggle("btn--ghost", !!link);
+    if (!link || !w) return;
+
+    var url = shareUrl(link.token);
+    var text = "¡Hola " + ui.coupleName(w) + "! Aquí podéis ver cómo va la organización de vuestra boda: " + url;
+    $("share-url").value = url;
+    $("share-open").href = url;
+    $("share-whatsapp").href = "https://wa.me/?text=" + encodeURIComponent(text);
+    var mail = w.contact_email || w.email || "";
+    $("share-mail").href = "mailto:" + encodeURIComponent(mail) + "?subject=" + encodeURIComponent("El progreso de vuestra boda") +
+      "&body=" + encodeURIComponent(text);
+    $("share-budget").checked = link.show_budget;
+    $("share-seating").checked = link.show_seating;
+    $("share-views").textContent = link.view_count
+      ? "Abierto " + link.view_count + (link.view_count === 1 ? " vez" : " veces") + " · última, " +
+        new Date(link.last_viewed_at).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+      : "Creado el " + ui.fmtDate(link.created_at) + " · la pareja aún no lo ha abierto";
+  }
+
+  function loadShare(id) {
+    share = { weddingId: id, link: null };
+    renderShare();
+    return sb.from("wedding_share_links").select("*").eq("wedding_id", id).maybeSingle().then(function (r) {
+      if (share.weddingId !== id) return;
+      if (r.error) return shareSay(auth.friendly(r.error), false);
+      share.link = r.data;
+      renderShare();
+    });
+  }
+
+  function createShare(flags) {
+    var id = share.weddingId;
+    return sb.from("wedding_share_links").insert(Object.assign({ wedding_id: id }, flags || {})).select().single().then(function (r) {
+      if (r.error) throw r.error;
+      if (share.weddingId === id) { share.link = r.data; renderShare(); }
+    });
+  }
+
+  function toggleShareBox(open) {
+    $("share-box").hidden = !open;
+    $("d-share").setAttribute("aria-expanded", String(open));
+    if (open) $("share-box").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  $("d-share").addEventListener("click", function () { toggleShareBox($("share-box").hidden); });
+  $("share-close").addEventListener("click", function () { toggleShareBox(false); });
+
+  $("share-create").addEventListener("click", function () {
+    var btn = this;
+    btn.disabled = true;
+    createShare().then(function () {
+      shareSay("Enlace creado. Cópialo o envíalo a la pareja.", true);
+    }).catch(function (err) { shareSay(auth.friendly(err), false); }).then(function () { btn.disabled = false; });
+  });
+
+  $("share-copy").addEventListener("click", function () {
+    var input = $("share-url");
+    var done = function () { shareSay("Enlace copiado.", true); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(input.value).then(done, function () { input.select(); });
+    } else {
+      input.select();
+      try { document.execCommand("copy"); done(); } catch (e) { /* queda seleccionado para copiar a mano */ }
+    }
+  });
+  $("share-url").addEventListener("focus", function () { this.select(); });
+
+  [["share-budget", "show_budget"], ["share-seating", "show_seating"]].forEach(function (o) {
+    $(o[0]).addEventListener("change", function () {
+      var box = this, link = share.link, patch = {};
+      if (!link) return;
+      patch[o[1]] = box.checked;
+      box.disabled = true;
+      sb.from("wedding_share_links").update(patch).eq("wedding_id", link.wedding_id).then(function (r) {
+        box.disabled = false;
+        if (r.error) { box.checked = !box.checked; return shareSay(auth.friendly(r.error), false); }
+        link[o[1]] = box.checked;
+        shareSay("Guardado: el enlace ya muestra los cambios.", true);
+      });
+    });
+  });
+
+  $("share-regen").addEventListener("click", function () {
+    var link = share.link;
+    if (!link || !confirm("¿Generar un enlace nuevo? El enlace actual dejará de funcionar.")) return;
+    sb.from("wedding_share_links").delete().eq("wedding_id", link.wedding_id).then(function (r) {
+      if (r.error) throw r.error;
+      share.link = null;
+      return createShare({ show_budget: link.show_budget, show_seating: link.show_seating });
+    }).then(function () {
+      shareSay("Enlace nuevo creado. El anterior ya no funciona.", true);
+    }).catch(function (err) { renderShare(); shareSay(auth.friendly(err), false); });
+  });
+
+  $("share-revoke").addEventListener("click", function () {
+    var link = share.link;
+    if (!link || !confirm("¿Desactivar el enlace? Quien lo tenga ya no podrá ver el progreso.")) return;
+    sb.from("wedding_share_links").delete().eq("wedding_id", link.wedding_id).then(function (r) {
+      if (r.error) return shareSay(auth.friendly(r.error), false);
+      share.link = null;
+      renderShare();
+      shareSay("Enlace desactivado.", true);
     });
   });
 

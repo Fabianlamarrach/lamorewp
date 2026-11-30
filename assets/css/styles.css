@@ -1022,6 +1022,41 @@ p { margin: 0 0 1em; }
   .ptable.is-target .ptable__cloth, .pseat.is-taken .pseat__av { animation: none; }
 }
 
+/* Plan de mesas en solo lectura (enlace compartido) */
+.plan--readonly .ptable, .plan--readonly .pseat.is-taken { cursor: pointer; touch-action: auto; }
+.plan__card-info { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: .9rem; }
+.plan__card-info span { color: var(--muted); }
+
+/* Compartir progreso (detalle de boda en el admin) */
+.detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.share-box { margin-bottom: 24px; display: grid; gap: 16px; }
+.share-box[hidden] { display: none; }
+.share-box__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.share-box__head h2 { margin-bottom: .2em; }
+.share-box .form__message { margin: 0; }
+.share-box__link { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.share-box__link input {
+  flex: 1 1 320px; min-width: 0; padding: .6em .8em; border: 1px solid var(--line); border-radius: 10px;
+  font: inherit; font-size: .88rem; background: var(--bg); color: var(--ink);
+}
+.share-box__options { border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 16px 0 0; display: grid; gap: 10px; }
+.share-box__options legend { padding: 0 6px; font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
+.share-box__foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 0; color: var(--muted); font-size: .88rem; }
+.share-box__danger { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Página del enlace mágico */
+.share-page__loading { color: var(--muted); text-align: center; padding: 64px 0; }
+.share-page__error { max-width: 560px; margin: 32px auto; text-align: center; }
+.share-page__error p { color: var(--muted); margin: 0; }
+.share-page__sub { font-size: 1.25rem; margin: 24px 0 8px; }
+.share-page__meter-label { margin: 0 0 6px; color: var(--muted); font-size: .85rem; }
+.share-page__payments li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; }
+.share-page__payments li.is-late small, .share-page__payments li.is-late .share-page__amount { color: #a3362a; }
+.share-page__amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.share-page .data-table td > .badge { margin-top: 4px; display: inline-block; }
+.share-page .data-table td > span + .badge { display: table; }
+.share-page__foot { color: var(--muted); font-size: .85rem; text-align: center; margin: 32px auto 0; max-width: 640px; }
+
 /* Imprimir solo el plano y el listado por mesas */
 @media print {
   body.printing-plan * { visibility: hidden; }

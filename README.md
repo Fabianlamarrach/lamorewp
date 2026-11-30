@@ -8,6 +8,7 @@ Sitio estático (HTML + CSS + JS, sin build). Usuarios y datos en Supabase (supa
 - `registro.html` — registro (crea siempre una cuenta de **pareja**)
 - `panel.html` — panel de la pareja (rol `pareja`)
 - `admin/index.html` — panel de administración (rol `superadmin`), con menú lateral: Resumen, Bodas en curso, Nueva boda, Historial y Usuarios
+- `compartir.html` — página pública del **enlace mágico** (`compartir.html#<token>`): la pareja ve el progreso de su boda sin iniciar sesión, en solo lectura
 - `legal/` — aviso legal, privacidad, cookies, términos
 
 ## Estructura
@@ -16,6 +17,7 @@ Sitio estático (HTML + CSS + JS, sin build). Usuarios y datos en Supabase (supa
 - `assets/js/session.js` — cliente Supabase, sesión y roles (`window.LAmore.auth`); se carga antes que `layout.js`
 - `assets/js/wedding-ui.js` — formulario de boda, presupuesto por partidas y checklist de tareas, compartidos por los dos paneles
 - `assets/js/seating-plan.js` — plan de mesas interactivo de cada boda, con el salón visto desde arriba y una bandeja de invitados agrupados por familia (pestaña «Mesas» del admin y sección del panel de pareja)
+- `assets/js/share.js` — lógica de `compartir.html`
 - `assets/js/auth.js` — formularios de login y registro
 - `assets/js/panel.js` / `assets/js/admin.js` — lógica de cada panel
 - `assets/img/favicon.svg` — favicon
@@ -30,7 +32,8 @@ Auth y datos en Supabase (proyecto del cliente). El esquema está en `supabase/m
 | `wedding_tasks` | checklist de tareas de cada boda, con fecha límite |
 | `wedding_tables` | plan de mesas: mesas (redonda / rectangular, con plazas) y elementos del salón (pista, barra, música, entrada) con su posición en el plano |
 | `wedding_guests` | invitados: grupo / familia, lado de la pareja, asistencia, menú especial, notas y mesa + silla asignadas |
-| `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, estimado, real, pagado, fecha de pago |
+| `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), estimado, real, pagado, fecha de pago |
+| `wedding_share_links` | enlace mágico de cada boda: token aleatorio, qué se comparte (presupuesto, mesas) y cuántas veces lo han abierto. Solo superadmin |
 | `wedding_notes` | notas internas del equipo sobre cada boda (la pareja no las ve) |
 | `wedding_overview` (vista) | cada boda con sus totales de presupuesto, para el panel admin |
 
@@ -41,10 +44,28 @@ Permisos (RLS en la base de datos, no en el navegador):
 
 El registro público siempre crea una cuenta **pareja** (con su boda).
 
+**Compartir el progreso (enlace mágico)**: en el detalle de una boda, *Compartir progreso* genera un enlace `compartir.html#<token>` para enviar a la pareja (copiar, WhatsApp o correo). Muestra los datos de la celebración y, si se marca, el presupuesto por proveedor (contratado o no, abonado y saldos pendientes) y el plan de mesas. Lo lee la función `get_shared_wedding(token)`, que nunca devuelve correos, teléfonos, notas internas ni notas de invitados. *Generar uno nuevo* invalida el anterior; *Desactivar enlace* lo borra. Las visitas del equipo no cuentan en el contador.
+
 **Bodas creadas por el equipo**: en *Nueva boda* el superadmin da de alta la boda con un correo de contacto (y, si quiere, partidas de presupuesto base y un checklist de 16 tareas con fechas calculadas). Cuando la pareja se registra con ese correo y lo **confirma**, la boda se vincula a su cuenta en lugar de crearse otra vacía. Para nombrar superadmin a alguien, que se registre en el sitio y después:
 
     npm run db:admin -- correo@ejemplo.com            # superadmin
     npm run db:admin -- correo@ejemplo.com --pareja   # volver a pareja
 
 ## Ver en local
-Sirve la carpeta (el login necesita `localhost` o https): `python3 -m http.server 8000 --bind 127.0.0.1`.
+Con Docker abierto:
+
+    npm run local:start   # Supabase local con las migraciones y supabase/seed.sql
+    npm run local:web     # sitio en http://127.0.0.1:8000
+
+En `localhost` el sitio usa el Supabase local, no el de producción. Usuarios de prueba:
+
+| Rol | Correo | Contraseña |
+|---|---|---|
+| superadmin | `admin@local.test` | `admin1234` |
+| pareja | `pareja@local.test` | `pareja1234` |
+
+- Studio (tablas, usuarios): http://127.0.0.1:55323 · correos de registro / recuperación: http://127.0.0.1:55324
+- `npm run local:reset` borra la base local y vuelve a aplicar migraciones y seed.
+- `npm run db:admin -- correo@ejemplo.com --local` cambia roles en local.
+- Para probar en local contra producción: en la consola del navegador, `localStorage.setItem("lamore.db", "remote")`.
+- Los puertos son 553xx (no los 543xx por defecto) para no chocar con otros proyectos de Supabase.
