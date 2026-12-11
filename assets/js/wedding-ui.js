@@ -395,6 +395,30 @@
       el("div", { className: "form__actions" }, [submit, cancel])
     ]);
 
+    // Editar una partida abre el formulario en una ventana; para añadir se queda abajo, en su sitio.
+    var formSlot = el("div", null, [form]);
+    var dlgBody = el("div", { className: "budget-dialog__body" });
+    var dlg = el("dialog", { className: "plan__dialog budget-dialog", "aria-label": "Editar partida" }, [
+      el("button", { type: "button", className: "plan__close budget-dialog__close", "aria-label": "Cerrar sin guardar", text: "×" }),
+      dlgBody
+    ]);
+    function openDialog() {
+      msg.className = "form__message";
+      dlgBody.appendChild(form);
+      if (!dlg.open) dlg.showModal();
+      document.documentElement.classList.add("is-modal-open"); // la página de detrás no se desplaza
+      dlg.scrollTop = 0;
+    }
+    function closeDialog() {
+      if (dlg.open) dlg.close();
+      document.documentElement.classList.remove("is-modal-open");
+      formSlot.appendChild(form);
+    }
+    dlg.addEventListener("cancel", function (e) { e.preventDefault(); resetForm(); }); // Esc
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest(".budget-dialog__close")) resetForm(); // fuera de la ventana o la ×
+    });
+
     function total(key) {
       return items.reduce(function (s, it) { return s + Number(key === "actual" ? (it.actual != null ? it.actual : it.estimated) : it[key] || 0); }, 0);
     }
@@ -488,6 +512,7 @@
     }
 
     function resetForm() {
+      closeDialog();
       editing = null;
       form.reset();
       title.textContent = "Añadir partida";
@@ -607,7 +632,7 @@
         submit.disabled = false;
         if (r.error) return showMessage(msg, window.LAmore.auth.friendly(r.error), false);
         resetForm();
-        showMessage(msg, wasEditing ? "Partida actualizada." : "Partida añadida.", true);
+        showMessage(wasEditing ? feeMsg : msg, wasEditing ? "Partida actualizada." : "Partida añadida.", true);
         load();
       });
     });
@@ -629,8 +654,9 @@
         title.textContent = "Editar partida";
         submit.textContent = "Guardar";
         cancel.hidden = false;
+        form.querySelectorAll(".field").forEach(function (fl) { fl.classList.remove("is-invalid"); });
         renderTable();
-        form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        openDialog();
         f.concept.focus();
       }
       if (del) {
@@ -646,7 +672,7 @@
     });
 
     container.textContent = "";
-    [summary, feeBar, feeMsg, table, empty, form].forEach(function (n) { container.appendChild(n); });
+    [summary, feeBar, feeMsg, table, empty, formSlot, dlg].forEach(function (n) { container.appendChild(n); });
     load();
 
     return {

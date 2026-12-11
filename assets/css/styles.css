@@ -606,6 +606,14 @@ p { margin: 0 0 1em; }
 .fee-bar[hidden] { display: none; }
 .fee-row { align-items: center; }
 
+/* Ventana «Editar partida» (usa la base de .plan__dialog) */
+html.is-modal-open { overflow: hidden; }
+.budget-dialog { width: min(760px, calc(100vw - 32px)); overscroll-behavior: contain; }
+.budget-dialog__body { padding: 22px 24px 24px; }
+.budget-dialog .budget-form { border-top: 0; padding-top: 0; margin-top: 0; }
+.budget-dialog .budget-form h3 { padding-right: 44px; }
+.budget-dialog__close { position: absolute; top: 14px; right: 14px; z-index: 1; }
+
 .detail-head { margin: 8px 0 24px; }
 .detail-head h2 { margin-bottom: .2em; }
 .detail-head p { color: var(--muted); margin: 0; }
