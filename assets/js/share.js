@@ -184,7 +184,7 @@
       ], "Ver presupuesto"));
     }
     if (data.show_seating) {
-      var guests = (data.guests || []).filter(function (g) { return g.rsvp !== "rechazado"; });
+      var guests = (data.guests || []).filter(function (g) { return g.rsvp === "confirmado"; });
       var tables = (data.tables || []).filter(function (t) { return t.kind === "redonda" || t.kind === "rectangular"; });
       var seated = guests.filter(function (g) { return g.table_id; }).length;
       box.appendChild(card("mesas", "Mesas", [

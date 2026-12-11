@@ -9,6 +9,8 @@
    - Invitados: se arrastran a una mesa o a una silla concreta
      (en móvil: tocar invitado y después mesa o silla).
    - Al tocar una mesa o un invitado se abre su ficha flotante.
+   - Solo salen los invitados confirmados (toggle «Confirmado» de la
+     lista de invitados); los que se añaden aquí entran confirmados.
    - opts.readOnly + opts.data ({ tables, guests }): solo mirar (sin
      bandeja ni edición); lo usa la página del enlace compartido.
    Necesita session.js y wedding-ui.js. Textos de usuario siempre
@@ -33,7 +35,6 @@
     normal: ["Menú normal", ""], vegetariano: ["Vegetariano", "V"], vegano: ["Vegano", "VG"],
     sin_gluten: ["Sin gluten", "SG"], infantil: ["Infantil", "N"], alergias: ["Alergias (ver notas)", "!"]
   };
-  var RSVP = { pendiente: "Pendiente", confirmado: "Confirmado", rechazado: "No viene" };
   // Colores de grupo: oscuros para que las iniciales blancas se lean sobre la madera.
   var PALETTE = ["#8e3b52", "#3f5a7a", "#4f7a5a", "#a0652f", "#6b4f8a", "#2f7880", "#a34b3b", "#5d6b2f", "#7a4f6a", "#4a6b9a"];
   var SIDE_COLORS = { p1: "#a8586a", p2: "#4f6f8a", comun: "#94743a" };
@@ -307,11 +308,13 @@
       });
       return out.sort(function (a, b) { return a.localeCompare(b, "es"); });
     }
+    function confirmedOnly(list) { return (list || []).filter(function (g) { return g.rsvp === "confirmado"; }); }
     function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
     function seatedAt(tid) { return guests.filter(function (g) { return g.table_id === tid; }); }
     function guestAt(tid, i) { return guests.filter(function (g) { return g.table_id === tid && g.seat === i; })[0]; }
     function tableName(t) { return t.name || KINDS[t.kind].label; }
     function fail(err) { toast(auth.friendly(err), true); load(); }
+    function guestsChanged() { if (opts.onGuestChange) opts.onGuestChange(); } // p. ej. refrescar la pestaña «Invitados»
 
     // ---------- Estructura ----------
     var stats = el("p", { className: "plan__stats" });
@@ -509,7 +512,7 @@
       });
       if (!shown.length) {
         list.appendChild(el("p", { className: "plan__empty", text: !guests.length
-          ? "Aún no hay invitados. Añádelos aquí debajo."
+          ? "Aún no hay invitados confirmados. " + (admin ? "Confírmalos en la pestaña «Invitados» o añádelos aquí debajo." : "Añádelos aquí debajo.")
           : filter === "pending" && !q ? "¡Todos tienen mesa! 🥂" : "Nadie coincide." }));
       }
 
@@ -598,20 +601,18 @@
     }
 
     function renderStats() {
-      var coming = guests.filter(function (g) { return g.rsvp !== "rechazado"; });
+      var coming = guests; // ya son solo los confirmados
       var seated = coming.filter(function (g) { return g.table_id; }).length;
       var tablesOnly = tables.filter(isTable);
       var places = tablesOnly.reduce(function (s, t) { return s + t.seats; }, 0);
       var special = coming.filter(function (g) { return g.menu !== "normal"; }).length;
-      var confirmed = coming.filter(function (g) { return g.rsvp === "confirmado"; }).length;
       stats.textContent = "";
       [
-        [coming.length, coming.length === 1 ? "invitado" : "invitados"],
+        [coming.length, coming.length === 1 ? "invitado confirmado" : "invitados confirmados"],
         [seated, "sentados"],
         [coming.length - seated, "sin mesa"],
         [tablesOnly.length, tablesOnly.length === 1 ? "mesa" : "mesas"],
         [Math.max(0, places - seated), "plazas libres"],
-        [confirmed, "confirmados"],
         [special, "menús especiales"]
       ].forEach(function (s) { stats.appendChild(el("span", null, [el("strong", { text: String(s[0]) }), " " + s[1]])); });
 
@@ -691,7 +692,6 @@
         inspector.appendChild(el("div", { className: "plan__card" }, cardHead(g.name,
           at ? "Sentado en " + tableName(at) + ", silla " + (g.seat + 1) : "Sin mesa todavía", gr.color).concat([
           info("Grupo", gr.label),
-          info("Asistencia", RSVP[g.rsvp]),
           g.menu !== "normal" ? info("Menú", MENUS[g.menu][0]) : null
         ])));
         return;
@@ -711,14 +711,16 @@
       if (g) {
         var name = el("input", { type: "text", maxlength: 120, value: g.name });
         var group = hasGroup ? el("input", { type: "text", maxlength: 60, value: g.group_name || "", placeholder: "Familia, amigos de…", list: groupList.id }) : null;
-        var sideSel = select(sides(), g.side), menu = select(MENUS, g.menu), rsvp = select(RSVP, g.rsvp);
+        var sideSel = select(sides(), g.side), menu = select(MENUS, g.menu);
+        var confirmed = el("input", { type: "checkbox", checked: true });
         var notes = el("input", { type: "text", maxlength: 300, value: g.notes, placeholder: "Alergias, silla de bebé, movilidad…" });
         var at = g.table_id && byId(tables, g.table_id);
         inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(g.name,
           at ? "Sentado en " + tableName(at) + ", silla " + (g.seat + 1) : "Sin mesa todavía", groupOf(g).color).concat([
           field("Nombre", name),
           group ? field("Grupo / familia", group) : null,
-          el("div", { className: "plan__card-row" }, [field("Lado", sideSel), field("Asistencia", rsvp)]),
+          el("div", { className: "plan__card-row" }, [field("Lado", sideSel),
+            el("label", { className: "check plan__confirmed", title: "Al quitarlo sale de «Mesas» y de su silla" }, [confirmed, el("span", { text: "Confirmado" })])]),
           field("Menú", menu),
           field("Notas", notes),
           el("div", { className: "plan__card-actions" }, [
@@ -730,9 +732,20 @@
         inspector.lastChild.addEventListener("submit", function (e) {
           e.preventDefault();
           if (!name.value.trim()) return name.focus();
-          var patch = { name: name.value.trim(), side: sideSel.value, menu: menu.value, rsvp: rsvp.value, notes: notes.value.trim() };
+          var patch = { name: name.value.trim(), side: sideSel.value, menu: menu.value, notes: notes.value.trim() };
           if (group) patch.group_name = group.value.trim();
-          update("wedding_guests", g, patch, "Invitado guardado.");
+          if (confirmed.checked) return update("wedding_guests", g, patch, "Invitado guardado.");
+          // Deja de estar confirmado: sale del plan (y de su silla).
+          patch.rsvp = "pendiente";
+          patch.table_id = null;
+          guests = guests.filter(function (x) { return x !== g; });
+          selGuest = null;
+          render();
+          sb.from("wedding_guests").update(patch).eq("id", g.id).then(function (r) {
+            if (r.error) return fail(r.error);
+            toast(patch.name + " ya no está confirmado: sale de «Mesas».");
+            guestsChanged();
+          });
         });
         return;
       }
@@ -791,7 +804,7 @@
             if (out.length) {
               out.forEach(function (x) { x.table_id = null; x.seat = null; });
               sb.from("wedding_guests").update({ table_id: null, seat: null }).eq("table_id", t.id).gte("seat", n)
-                .then(function (r) { if (r.error) fail(r.error); });
+                .then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
             }
           }
           if (headSel) {
@@ -826,7 +839,7 @@
     function load() {
       if (opts.data) {
         tables = opts.data.tables || [];
-        guests = opts.data.guests || [];
+        guests = confirmedOnly(opts.data.guests);
         hasGroup = true;
         render();
         return Promise.resolve();
@@ -839,7 +852,7 @@
       ]).then(function (res) {
         if (res[0].error || res[1].error) return toast(auth.friendly(res[0].error || res[1].error), true);
         tables = res[0].data;
-        guests = res[1].data;
+        guests = confirmedOnly(res[1].data);
         hasGroup = !res[2].error;
         showGroupInputs();
         if (selGuest && !byId(guests, selGuest)) selGuest = null;
@@ -853,6 +866,7 @@
       render();
       return sb.from(table).update(patch).eq("id", row.id).then(function (r) {
         if (r.error) return fail(r.error);
+        if (table === "wedding_guests") guestsChanged();
         if (okMsg) toast(okMsg);
       });
     }
@@ -900,7 +914,7 @@
 
     function addGuests(names, sideKey, menu, group) {
       var rows = names.map(function (n) {
-        var r = { wedding_id: wedding.id, name: n.slice(0, 120), side: sideKey, menu: menu || "normal" };
+        var r = { wedding_id: wedding.id, name: n.slice(0, 120), side: sideKey, menu: menu || "normal", rsvp: "confirmado" };
         if (hasGroup && group) r.group_name = group.slice(0, 60);
         return r;
       });
@@ -908,6 +922,7 @@
         if (r.error) return fail(r.error), false;
         guests = guests.concat(r.data);
         render();
+        guestsChanged();
         toast(rows.length === 1 ? rows[0].name + " añadido." : rows.length + " invitados añadidos.");
         return true;
       });
@@ -980,7 +995,7 @@
         guests = guests.filter(function (x) { return x !== g; });
         selGuest = null;
         render();
-        sb.from("wedding_guests").delete().eq("id", g.id).then(function (r) { if (r.error) fail(r.error); });
+        sb.from("wedding_guests").delete().eq("id", g.id).then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
       }
       if ((b = e.target.closest("[data-deltable]"))) {
         var t = byId(tables, b.getAttribute("data-deltable"));
@@ -990,7 +1005,7 @@
         guests.forEach(function (x) { if (x.table_id === t.id) { x.table_id = null; x.seat = null; } });
         selTable = null;
         render();
-        sb.from("wedding_tables").delete().eq("id", t.id).then(function (r) { if (r.error) fail(r.error); });
+        sb.from("wedding_tables").delete().eq("id", t.id).then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
       }
     });
 

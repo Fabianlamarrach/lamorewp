@@ -542,7 +542,11 @@
       var tasks = ui.tasks($("d-tasks"), w, {
         onChange: function (list) { current.tasks = list; renderDetail(); }
       });
-      var plan = current.plan = window.LAmore.seating.plan($("d-plan"), w, { admin: true });
+      // Mesas se nutre de la lista de invitados (solo confirmados): cada cambio en una refresca la otra.
+      var plan = current.plan = window.LAmore.seating.plan($("d-plan"), w, {
+        admin: true,
+        onGuestChange: function () { if (current.guestList) current.guestList.reload(); }
+      });
       var guestList = current.guestList = window.LAmore.guests.list($("d-guests"), w, {
         onChange: function (list) {
           if (!current || current.id !== id) return;
@@ -554,7 +558,8 @@
           $("dtab-invitados").hidden = false;
           selectDetailTab("invitados");
         },
-        onImported: function () { plan.reload(); }
+        onImported: function () { plan.reload(); },
+        onGuestChange: function () { plan.reload(); }
       });
       $("d-guests-upload").disabled = false;
       ui.weddingForm($("d-form"), w, {
