@@ -13,6 +13,8 @@
 
   // Librería para leer .xlsx / .xls / .ods; solo se descarga cuando se sube uno de esos archivos.
   var SHEETJS_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  // Huella del archivo: si el CDN sirviera otra cosa, el navegador no lo ejecuta.
+  var SHEETJS_SRI = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
   var ACCEPT = ".xlsx,.xls,.ods,.csv,.tsv,.txt";
   var MAX_BYTES = 5 * 1024 * 1024;
 
@@ -55,6 +57,8 @@
     sheetjs = new Promise(function (resolve, reject) {
       var s = document.createElement("script");
       s.src = SHEETJS_URL;
+      s.integrity = SHEETJS_SRI;
+      s.crossOrigin = "anonymous";
       s.onload = function () { resolve(window.XLSX); };
       s.onerror = function () { sheetjs = null; reject(new Error("No se pudo cargar el lector de Excel. Revisa la conexión o sube el archivo en CSV.")); };
       document.head.appendChild(s);
