@@ -307,6 +307,13 @@
     return Math.round(base * Number(it.fee_pct || 0)) / 100;
   }
 
+  // Lo que ve la pareja: la gestión tiene un mínimo. Si la suma de las partidas no llega,
+  // se muestra el mínimo; si lo supera, la suma.
+  var FEE_MIN = 2500000;
+  function coupleFee(fee) {
+    return Math.max(FEE_MIN, Number(fee) || 0);
+  }
+
   // "" -> null; porcentaje válido (0-100) -> número; inválido -> NaN
   function readPct(input) {
     var n = readAmount(input, false);
@@ -448,12 +455,17 @@
         stat("Previsto (real o estimado)", fmtMoney(forecast, true)),
         stat("Pagado", fmtMoney(paid, true)),
         stat(left != null && left < 0 ? "Por encima del presupuesto" : "Margen disponible", fmtMoney(left != null ? Math.abs(left) : null, true), left != null && left < 0)
-      ].concat(admin ? feeStats(forecast) : [])));
+      ].concat(admin ? feeStats(forecast) : coupleFeeStats(forecast))));
       if (planned) {
         var bar = el("div", { className: "meter" + (forecast > planned ? " meter--over" : ""), role: "img", "aria-label": pct + "% del presupuesto comprometido" }, [el("span")]);
         bar.firstChild.style.width = pct + "%";
         summary.appendChild(bar);
       }
+    }
+
+    function coupleFeeStats(forecast) {
+      var fee = coupleFee(items.reduce(function (s, it) { return s + feeOf(it); }, 0));
+      return [stat("Gestión", fmtMoney(fee, true)), stat("Total con gestión", fmtMoney(forecast + fee, true))];
     }
 
     function feeStats(forecast) {
@@ -837,6 +849,7 @@
     EMAIL_RE: EMAIL_RE,
     budgetTemplate: budgetTemplate,
     feeOf: feeOf,
+    coupleFee: coupleFee,
     taskTemplate: taskTemplate,
     tasks: tasks,
     el: el,

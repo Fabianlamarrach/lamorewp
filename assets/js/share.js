@@ -86,6 +86,7 @@
     var late = hired.filter(function (it) { return pending(it) > 0 && ui.daysUntil(it.due_date) < 0; });
     var total = data.wedding.budget_total != null ? Number(data.wedding.budget_total) : null;
     var committed = sum(hired, forecast);
+    var fee = ui.coupleFee(data.fee);
     var vendors = vendorCount(items);
     var vendorsToHire = vendors.total - vendors.hired;
 
@@ -95,7 +96,9 @@
       stat("Abonado", ui.fmtMoney(paid, true)),
       stat("Pendiente por abonar", ui.fmtMoney(owed, true),
         late.length ? late.length + (late.length === 1 ? " pago vencido" : " pagos vencidos") : vendorsToHire ? vendorsToHire + " por contratar" : null,
-        late.length > 0)
+        late.length > 0),
+      stat("Gestión", ui.fmtMoney(fee, true)),
+      stat("Total con gestión", ui.fmtMoney(sum(items, forecast) + fee, true))
     ]));
     if (committed) {
       var pct = Math.min(100, Math.round((sum(hired, function (it) { return Number(it.paid || 0); }) / committed) * 100));
@@ -245,9 +248,15 @@
     var parts = decodeURIComponent(location.hash.slice(1)).trim().toLowerCase().split("/");
     token = parts[0];
     if (!/^[0-9a-f]{64}$/.test(token)) return fail();
-    sb.rpc("get_shared_wedding", { p_token: token }).then(function (r) {
+    // La gestión llega aparte; si falla, la pareja ve el mínimo.
+    Promise.all([
+      sb.rpc("get_shared_wedding", { p_token: token }),
+      sb.rpc("get_shared_fee", { p_token: token }).then(function (f) { return f; }, function () { return {}; })
+    ]).then(function (res) {
+      var r = res[0];
       if (r.error || !r.data) return fail();
       var data = r.data;
+      data.fee = res[1].error ? 0 : res[1].data;
       $("s-loading").hidden = true;
       $("s-content").hidden = false;
       renderHead(data);
