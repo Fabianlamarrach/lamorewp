@@ -9,6 +9,12 @@
    - Invitados: se arrastran a una mesa o a una silla concreta
      (en móvil: tocar invitado y después mesa o silla).
    - Al tocar una mesa o un invitado se abre su ficha flotante.
+   - Girar: tirador redondo encima de la selección (clic = 90°; arrastrando,
+     de 15 en 15°), botón «Girar 90°» de la ficha o tecla R. wedding_tables.rot.
+   - Varias mesas a la vez: Mayús / Ctrl / ⌘ + clic, un recuadro sobre el
+     suelo vacío o el botón «Seleccionar varias» (móvil). Arrastrando una
+     (o con las flechas) se mueven todas; su ficha alinea, reparte,
+     duplica y elimina. Esc suelta, Ctrl + A todas, Supr elimina.
    - «Editar mesa y sillas» (o doble clic en la mesa): ventana con la mesa en
      grande para cambiar nombre, plazas y reparto, mover cada silla alrededor
      de la mesa (wedding_tables.seat_layout) y cambiar a los invitados de silla.
@@ -186,7 +192,22 @@
   // Espacio que ocupa cada elemento con sus sillas: distancia del centro a cada lado.
   // La silla llega 31 unidades (62 cm, con el respaldo) más allá del tablero.
   var CHAIR = 31;
-  function footprint(t) {
+  // Giro del elemento en grados (0-359), en el sentido de las agujas del reloj.
+  function rotOf(t) { return ((Math.round(Number(t.rot) || 0) % 360) + 360) % 360; }
+  // Caja que envuelve a un rectángulo (distancias l, r, t, b desde el centro) girado deg grados.
+  function turned(f, deg) {
+    if (!deg) return f;
+    var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), o = { l: 0, r: 0, t: 0, b: 0 };
+    [[-f.l, -f.t], [f.r, -f.t], [f.r, f.b], [-f.l, f.b]].forEach(function (p) {
+      var x = p[0] * c - p[1] * s, y = p[0] * s + p[1] * c;
+      o.l = Math.max(o.l, -x); o.r = Math.max(o.r, x); o.t = Math.max(o.t, -y); o.b = Math.max(o.b, y);
+    });
+    return o;
+  }
+  // Con el giro aplicado (lo que ocupa de verdad en el salón).
+  function footprint(t) { return t.kind === "redonda" ? footprint0(t) : turned(footprint0(t), rotOf(t)); }
+  // Sin girar (como se dibuja antes de aplicar el giro, y en la ventana de la mesa).
+  function footprint0(t) {
     var s = size(t), w = s.w / 2, h = s.h / 2;
     if (t.kind === "redonda") return { l: w + CHAIR, r: w + CHAIR, t: h + CHAIR, b: h + CHAIR };
     if (t.kind === "rectangular") {
@@ -236,8 +257,10 @@
   // fl / fr / ft / fb: bordes contando las sillas (para medir distancias).
   function boxOf(t, x, y) {
     var s = size(t), f = footprint(t);
+    var m = { l: s.w / 2, r: s.w / 2, t: s.h / 2, b: s.h / 2 };
+    if (t.kind !== "redonda") m = turned(m, rotOf(t));
     return {
-      l: x - s.w / 2, r: x + s.w / 2, t: y - s.h / 2, b: y + s.h / 2, cx: x, cy: y,
+      l: x - m.l, r: x + m.r, t: y - m.t, b: y + m.b, cx: x, cy: y,
       fl: x - f.l, fr: x + f.r, ft: y - f.t, fb: y + f.b
     };
   }
@@ -354,6 +377,9 @@
     try { grid = !ro && localStorage.getItem("lamore.plan.grid") === "1"; } catch (err) { /* sin almacenamiento */ }
     var tables = [], guests = [];
     var selGuest = null, selTable = null;
+    var multi = [];        // varias mesas seleccionadas (2 o más); con una sola se usa selTable
+    var selecting = false; // modo «Seleccionar varias»: tocar una mesa la añade o la quita (pensado para el móvil)
+    var moving = null;     // mesas que se mueven juntas ahora mismo (no cuentan como vecinas para las guías)
     var filter = "pending", query = "", tab = "invitados";
     var hasGroup = false; // la columna group_name existe (migración aplicada)
     // Medidas del salón (plan_w / plan_h de la boda). Desde admin la boda llega sin ellas: se leen en load().
@@ -390,6 +416,22 @@
     function fail(err) { toast(auth.friendly(err), true); load(); }
     function guestsChanged() { if (opts.onGuestChange) opts.onGuestChange(); } // p. ej. refrescar la pestaña «Invitados»
 
+    // ---------- Selección de mesas y elementos (una o varias) ----------
+    function selIds() { return multi.length ? multi.slice() : selTable ? [selTable] : []; }
+    function selList() { return selIds().map(function (id) { return byId(tables, id); }).filter(Boolean); }
+    function isSel(id) { return selTable === id || multi.indexOf(id) !== -1; }
+    function setSel(ids) {
+      var seen = {};
+      ids = ids.filter(function (id) { return id && !seen[id] && (seen[id] = 1) && byId(tables, id); });
+      multi = ids.length > 1 ? ids : [];
+      selTable = ids.length === 1 ? ids[0] : null;
+    }
+    function toggleSel(id) {
+      var ids = selIds(), k = ids.indexOf(id);
+      if (k === -1) ids.push(id); else ids.splice(k, 1);
+      setSel(ids);
+    }
+
     // ---------- Estructura ----------
     var stats = el("p", { className: "plan__stats" });
     var printBtn = el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Imprimir plano" });
@@ -397,13 +439,19 @@
       type: "button", className: "btn btn--sm btn--ghost plan__grid-btn", "aria-pressed": String(grid),
       title: "Mostrar una retícula y encajar los elementos en ella", text: "Retícula"
     });
+    var selectBtn = ro ? null : el("button", {
+      type: "button", className: "btn btn--sm btn--ghost plan__select-btn", "aria-pressed": "false",
+      title: "Tocar las mesas para seleccionar varias y moverlas juntas (con ratón: Mayús + clic, o un recuadro sobre el suelo)",
+      text: "Seleccionar varias"
+    });
     // Medidas del salón: el superadmin las cambia; el resto solo las ve.
     var roomBtn = el(admin ? "button" : "span", admin
       ? { type: "button", className: "btn btn--sm btn--ghost plan__room-btn", title: "Cambiar las medidas del salón" }
       : { className: "plan__room-size" });
-    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [roomBtn, gridBtn, printBtn])]);
+    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [roomBtn, selectBtn, gridBtn, printBtn])]);
 
-    var stage = el("div", { className: "plan__stage" });
+    var stage = el("div", { className: "plan__stage", tabindex: "-1" });
+    var marqueeEl = el("div", { className: "plan__marquee", "aria-hidden": "true" });
     var gridLayer = el("div", { className: "plan__grid", "aria-hidden": "true" });
     var guideLayer = el("div", { className: "plan__guides", "aria-hidden": "true" });
     var rulerLayer = el("div", { className: "plan__rulers", "aria-hidden": "true" });
@@ -457,6 +505,8 @@
       ro ? "Toca una mesa o a un invitado para ver los detalles y la distancia a las mesas de alrededor. Letras junto a la silla: "
         : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). " +
           "Doble clic en una mesa (o «Editar mesa y sillas» en su ficha) para cambiarla, mover sus sillas y cambiar a los invitados de silla. " +
+          "Para mover varias a la vez: Mayús + clic en cada una, o arrastra un recuadro sobre el suelo (en móvil: botón «Seleccionar varias»), y arrastra cualquiera de ellas. " +
+          "Con una o varias seleccionadas, el botón redondo de encima las gira (clic: 90°; arrastrándolo: de 15 en 15°). " +
           "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre) y se ve la distancia en metros a los vecinos, contando las sillas; con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
           (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción); con el botón «Salón» de arriba cambias las medidas del salón. " : "") +
           "Letras junto a la silla: ",
@@ -516,7 +566,10 @@
     function inv() { return floor.clientWidth ? STAGE_W / floor.clientWidth : 1; }
 
     // Posición a la que salta un elemento al moverlo: retícula, o bordes / centros / separaciones de los demás.
-    function others(t) { return tables.filter(function (o) { return o !== t; }).map(function (o) { return boxOf(o, o.x, o.y); }); }
+    function others(t) {
+      return tables.filter(function (o) { return o !== t && !(moving && moving.indexOf(o) !== -1); })
+        .map(function (o) { return boxOf(o, o.x, o.y); });
+    }
     function snapPos(t, x, y, free) {
       if (free) return { x: x, y: y };
       if (grid) return { x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID };
@@ -658,7 +711,7 @@
     function tableNode(t) {
       var s = size(t), seated = seatedAt(t.id), full = isTable(t) && seated.length >= t.seats;
       var node = el("div", {
-        className: "ptable ptable--" + t.kind + (selTable === t.id ? " is-selected" : "") + (selGuest && !ro && isTable(t) ? " is-target" : "") +
+        className: "ptable ptable--" + t.kind + (isSel(t.id) ? " is-selected" : "") + (selGuest && !ro && isTable(t) ? " is-target" : "") +
           (full ? " is-full" : ""),
         "data-table": t.id, tabindex: "0", role: "button",
         "aria-label": tableName(t) + (isTable(t) ? ", " + seated.length + " de " + t.seats + " plazas" : "")
@@ -667,6 +720,11 @@
       node.style.top = t.y - s.h / 2 + "px";
       node.style.width = s.w + "px";
       node.style.height = s.h + "px";
+      // Giro: el nodo entero gira; etiqueta, número e iniciales se quedan derechos (--rot, --lift en el CSS).
+      var rot = rotOf(t);
+      if (rot) node.style.transform = "rotate(" + rot + "deg)";
+      node.style.setProperty("--rot", rot + "deg");
+      node.style.setProperty("--lift", t.y - boxOf(t, t.x, t.y).t + 34 + "px");
 
       if (isTable(t)) {
         drawTable(node, t, function (i) { return guestAt(t.id, i); }, function (g) { return !!g && selGuest === g.id; });
@@ -677,7 +735,8 @@
         node.appendChild(el("div", { className: "ptable__top" }, [el("strong", { text: tableName(t) })]));
       }
       // Marco con tiradores para cambiar el tamaño (solo superadmin, elemento seleccionado).
-      if (admin && selTable === t.id) {
+      // (Girado no: los tiradores trabajan con los lados rectos; las medidas se cambian en su ventana.)
+      if (admin && selTable === t.id && !rot) {
         node.appendChild(el("span", { className: "ptable__frame", "aria-hidden": "true" }));
         (t.kind === "redonda" ? ["nw", "ne", "sw", "se"] : ["nw", "n", "ne", "e", "se", "s", "sw", "w"]).forEach(function (d) {
           node.appendChild(el("span", { className: "ptable__handle ptable__handle--" + d, "data-handle": d, "aria-hidden": "true" }));
@@ -692,6 +751,59 @@
       return fresh;
     }
 
+    // ---------- Girar ----------
+    // Tirador redondo encima de la selección (como al girar una imagen): un clic gira 90°;
+    // arrastrándolo, una sola mesa gira de 15 en 15° (Alt: de grado en grado).
+    var rotEl = el("button", { type: "button", className: "plan__rotate", "data-rotate": "1", title: "Girar: clic = 90°, o arrástralo", "aria-label": "Girar 90 grados" });
+    // Con el teclado (Intro / espacio sobre el tirador); con el puntero ya lo hace el arrastre.
+    rotEl.addEventListener("click", function (e) { if (e.detail === 0) { rotateSel(90); rotEl.focus(); } });
+    function canRotate() { return !ro && (!tables.length || "rot" in tables[0]); } // la columna existe (migración aplicada)
+    function placeRotate() {
+      var list = selGuest || !canRotate() ? [] : selList();
+      if (!list.length) return rotEl.remove();
+      var x, y, pad = 10;
+      var inside = function (px, py) { return px >= pad && px <= STAGE_W - pad && py >= pad && py <= STAGE_H - pad; };
+      if (list.length === 1) {
+        // Por encima de la mesa (según su giro), más allá de las sillas y de la etiqueta; si no cabe, por debajo.
+        var t = list[0], s = size(t), a = rotOf(t) * Math.PI / 180, ux = Math.sin(a), uy = -Math.cos(a);
+        var chairs = isTable(t) ? CHAIR : 0, far = s.h / 2 + chairs + (isTable(t) ? 46 : 24), near = s.h / 2 + chairs + 22;
+        x = t.x + ux * far; y = t.y + uy * far;
+        if (!inside(x, y)) { x = t.x - ux * near; y = t.y - uy * near; }
+      } else {
+        var bs = list.map(function (o) { return boxOf(o, o.x, o.y); });
+        var top = Math.min.apply(null, bs.map(function (b) { return b.ft; })), bot = Math.max.apply(null, bs.map(function (b) { return b.fb; }));
+        x = (Math.min.apply(null, bs.map(function (b) { return b.fl; })) + Math.max.apply(null, bs.map(function (b) { return b.fr; }))) / 2;
+        y = top - 24;
+        if (!inside(x, y)) y = bot + 24;
+      }
+      rotEl.style.left = lim(x, pad, STAGE_W - pad) + "px";
+      rotEl.style.top = lim(y, pad, STAGE_H - pad) + "px";
+      if (!drag || !drag.rotate) { rotEl.textContent = ""; rotEl.classList.remove("is-turning"); }
+      if (rotEl.parentNode !== stage) stage.appendChild(rotEl);
+    }
+    // Girar la selección deg grados: una mesa, sobre su centro; varias, todas juntas alrededor del centro del grupo.
+    function rotateSel(deg) {
+      var list = selList();
+      if (!list.length || !canRotate()) return;
+      useRoom();
+      var bs = list.map(function (t) { return boxOf(t, t.x, t.y); });
+      var cx = (Math.min.apply(null, bs.map(function (b) { return b.l; })) + Math.max.apply(null, bs.map(function (b) { return b.r; }))) / 2;
+      var cy = (Math.min.apply(null, bs.map(function (b) { return b.t; })) + Math.max.apply(null, bs.map(function (b) { return b.b; }))) / 2;
+      var a = deg * Math.PI / 180, co = Math.cos(a), si = Math.sin(a);
+      var patches = list.map(function (t) {
+        var dx = t.x - cx, dy = t.y - cy;
+        t.rot = rotOf({ rot: rotOf(t) + deg });
+        var c = clamp(t, cx + dx * co - dy * si, cy + dx * si + dy * co);
+        t.x = c.x; t.y = c.y;
+        return { id: t.id, patch: { rot: t.rot, x: t.x, y: t.y } };
+      });
+      render();
+      Promise.all(patches.map(function (o) { return sb.from("wedding_tables").update(o.patch).eq("id", o.id); })).then(function (rs) {
+        var bad = rs.filter(function (r) { return r.error; })[0];
+        if (bad) fail(bad.error);
+      });
+    }
+
     function renderFloor() {
       stage.textContent = "";
       applyRoom();
@@ -700,6 +812,7 @@
       tables.forEach(function (t) { stage.appendChild(tableNode(t)); });
       stage.appendChild(guideLayer);
       restGuides();
+      placeRotate();
       if (!tables.length) {
         stage.appendChild(el("p", { className: "plan__floor-empty" }, [
           el("span", { text: "El salón está vacío" }),
@@ -707,6 +820,7 @@
         ]));
       }
       floor.classList.toggle("is-picking", !!selGuest && !ro);
+      floor.classList.toggle("is-selecting", selecting);
       rescale();
     }
 
@@ -727,8 +841,9 @@
       ].forEach(function (s) { stats.appendChild(el("span", null, [el("strong", { text: String(s[0]) }), " " + s[1]])); });
 
       var g = !ro && selGuest && byId(guests, selGuest);
-      hint.textContent = g ? "Toca una mesa o una silla libre para sentar a " + g.name + "." : "";
-      hint.classList.toggle("is-visible", !!g);
+      hint.textContent = g ? "Toca una mesa o una silla libre para sentar a " + g.name + "."
+        : selecting ? "Toca las mesas para añadirlas o quitarlas de la selección, o arrastra un recuadro sobre el suelo." : "";
+      hint.classList.toggle("is-visible", !!hint.textContent);
     }
 
     function renderTabs() {
@@ -815,8 +930,10 @@
       inspector.textContent = "";
       var t = selTable && byId(tables, selTable);
       var g = selGuest && byId(guests, selGuest);
-      room.classList.toggle("has-card", !!(t || g));
+      var many = !ro && !g && multi.length ? selList() : null;
+      room.classList.toggle("has-card", !!(t || g || many));
       if (ro) { if (t || g) renderReadOnlyCard(t, g); return; }
+      if (many) return renderMultiCard(many);
 
       if (g) {
         var name = el("input", { type: "text", maxlength: 120, value: g.name });
@@ -867,11 +984,45 @@
           seatedList(t, true),
           el("div", { className: "plan__card-actions" }, [
             el("button", { type: "button", className: "btn btn--sm", "data-edit": t.id, text: isTable(t) ? "Editar mesa y sillas" : "Editar" }),
+            canRotate() ? el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-multi": "rotate", title: "Girar un cuarto de vuelta (tecla R)", text: "Girar 90°" }) : null,
+            el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-multi": "duplicate", title: "Añadir otra igual", text: "Duplicar" }),
             el("button", { type: "button", className: "btn btn--sm btn--danger", "data-deltable": t.id, text: "Eliminar" })
           ]),
           el("p", { className: "plan__card-sub", text: "También con doble clic sobre " + (isTable(t) ? "la mesa." : "el elemento.") })
         ])));
       }
+    }
+
+    // Ficha de una selección de varias mesas / elementos: alinear, repartir, duplicar y eliminar.
+    function renderMultiCard(list) {
+      var onlyTables = list.every(isTable);
+      var seats = list.filter(isTable).reduce(function (n, t) { return n + t.seats; }, 0);
+      var seated = list.reduce(function (n, t) { return n + seatedAt(t.id).length; }, 0);
+      var btn = function (act, text, title, off) {
+        return el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-multi": act, title: title, disabled: off, text: text });
+      };
+      inspector.appendChild(el("div", { className: "plan__card plan__card--multi" }, cardHead(
+        list.length + (onlyTables ? " mesas seleccionadas" : " elementos seleccionados"),
+        seats ? seated + " de " + seats + " plazas ocupadas" : "Sin plazas").concat([
+        el("p", { className: "plan__multi-names", text: list.map(tableName).join(" · ") }),
+        el("p", { className: "plan__card-sub", text: "Arrastra cualquiera de ellas (o usa las flechas) para moverlas juntas. Mayús + clic añade o quita una." }),
+        el("p", { className: "plan__dlg-label", text: "Alinear" }),
+        el("div", { className: "plan__align" }, [
+          btn("left", "Izquierda", "Alinear por el borde izquierdo"), btn("hcenter", "Centro", "Centrarlas en la misma vertical"),
+          btn("right", "Derecha", "Alinear por el borde derecho"), btn("top", "Arriba", "Alinear por el borde de arriba"),
+          btn("vcenter", "Medio", "Centrarlas en la misma horizontal"), btn("bottom", "Abajo", "Alinear por el borde de abajo")
+        ]),
+        el("p", { className: "plan__dlg-label", text: "Repartir con la misma separación" }),
+        el("div", { className: "plan__align plan__align--two" }, [
+          btn("hspread", "En horizontal", list.length < 3 ? "Hacen falta al menos 3" : "Misma distancia entre ellas, de izquierda a derecha (contando las sillas)", list.length < 3),
+          btn("vspread", "En vertical", list.length < 3 ? "Hacen falta al menos 3" : "Misma distancia entre ellas, de arriba abajo (contando las sillas)", list.length < 3)
+        ]),
+        el("div", { className: "plan__card-actions" }, [
+          canRotate() ? btn("rotate", "Girar 90°", "Girarlas juntas un cuarto de vuelta (tecla R)") : null,
+          btn("duplicate", "Duplicar", "Añadir una copia de cada una"),
+          el("button", { type: "button", className: "btn btn--sm btn--danger", "data-multi": "delete", text: "Eliminar las " + list.length })
+        ])
+      ])));
     }
 
     function render() {
@@ -911,7 +1062,7 @@
         hasGroup = !res[2].error;
         showGroupInputs();
         if (selGuest && !byId(guests, selGuest)) selGuest = null;
-        if (selTable && !byId(tables, selTable)) selTable = null;
+        setSel(selIds()); // fuera las que ya no existen
         render();
       });
     }
@@ -962,10 +1113,115 @@
         if (r.error) return fail(r.error);
         tables.push(r.data);
         selGuest = null;
-        selTable = r.data.id;
+        setSel([r.data.id]);
         render();
         toast(row.name + " añadida. Arrástrala a su sitio.");
       });
+    }
+
+    // Guarda la nueva posición de varios elementos. list: [{ t, x0, y0 }] (dónde estaban antes de moverlos).
+    function saveMoves(list, okMsg) {
+      var moved = list.filter(function (o) { return o.t.x !== o.x0 || o.t.y !== o.y0; });
+      if (!moved.length) return;
+      render();
+      Promise.all(moved.map(function (o) {
+        return sb.from("wedding_tables").update({ x: o.t.x, y: o.t.y }).eq("id", o.t.id);
+      })).then(function (rs) {
+        var bad = rs.filter(function (r) { return r.error; })[0];
+        if (bad) return fail(bad.error);
+        if (okMsg) toast(okMsg);
+      });
+    }
+    // Cuánto se puede mover un grupo sin que ninguno se salga del salón.
+    function groupDelta(list, dx, dy) {
+      list.forEach(function (o) {
+        var lo = clamp(o.t, -1e6, -1e6), hi = clamp(o.t, 1e6, 1e6);
+        dx = lim(dx, Math.min(0, lo.x - o.x0), Math.max(0, hi.x - o.x0));
+        dy = lim(dy, Math.min(0, lo.y - o.y0), Math.max(0, hi.y - o.y0));
+      });
+      return { x: Math.round(dx), y: Math.round(dy) };
+    }
+
+    function deleteTables(list) {
+      if (!list.length) return false;
+      if (list.length === 1) return deleteTable(list[0]);
+      var ids = list.map(function (t) { return t.id; });
+      var n = guests.filter(function (g) { return ids.indexOf(g.table_id) !== -1; }).length;
+      if (!confirm("¿Eliminar estos " + list.length + " elementos?" + (n ? " Sus " + n + " invitados volverán a la lista." : ""))) return false;
+      tables = tables.filter(function (t) { return ids.indexOf(t.id) === -1; });
+      guests.forEach(function (g) { if (ids.indexOf(g.table_id) !== -1) { g.table_id = null; g.seat = null; } });
+      setSel([]);
+      render();
+      sb.from("wedding_tables").delete().in("id", ids).then(function (r) {
+        if (r.error) return fail(r.error);
+        guestsChanged();
+        toast(list.length + " elementos eliminados.");
+      });
+      return true;
+    }
+
+    // Copia de cada elemento (misma forma, plazas y sillas; sin invitados), un poco más abajo y a la derecha.
+    function duplicateTables(list) {
+      if (!list.length) return;
+      useRoom();
+      var num = tables.filter(isTable).length;
+      tables.forEach(function (t) { var b = badgeText(t); if (isTable(t) && b.num) num = Math.max(num, Number(b.text)); });
+      var rows = list.map(function (t) {
+        var numbered = isTable(t) && (badgeText(t).num || !(t.name || "").trim());
+        var row = { wedding_id: wedding.id, name: numbered ? "Mesa " + (++num) : ((t.name || KINDS[t.kind].label).slice(0, 52) + " (copia)") };
+        ["kind", "seats", "w", "h", "head_side", "long_side", "seat_layout", "rot"].forEach(function (k) { if (k in t) row[k] = t[k]; });
+        var c = clamp(t, t.x + 40, t.y + 40);
+        row.x = c.x; row.y = c.y;
+        return row;
+      });
+      sb.from("wedding_tables").insert(rows).select().then(function (r) {
+        if (r.error) return fail(r.error);
+        tables = tables.concat(r.data);
+        selGuest = null;
+        setSel(r.data.map(function (t) { return t.id; }));
+        render();
+        toast(rows.length === 1 ? rows[0].name + " añadida. Arrástrala a su sitio." : rows.length + " copias añadidas. Arrástralas a su sitio.");
+      });
+    }
+
+    // Alinear o repartir la selección.
+    function arrange(act) {
+      var list = selList();
+      if (list.length < 2) return;
+      useRoom();
+      var items = list.map(function (t) { return { t: t, x0: t.x, y0: t.y, b: boxOf(t, t.x, t.y) }; });
+      var ext = function (k, fn) { return fn.apply(null, items.map(function (o) { return o.b[k]; })); };
+      var L = ext("l", Math.min), R = ext("r", Math.max), T = ext("t", Math.min), B = ext("b", Math.max);
+      var spread = act === "hspread" ? AX.x : act === "vspread" ? AX.y : null;
+      if (spread) {
+        // Primero y último se quedan; los de en medio, con el mismo hueco entre sillas.
+        var K = spread, ax = K === AX.x ? "x" : "y";
+        items.sort(function (a, b) { return a.b[K.c] - b.b[K.c]; });
+        var first = items[0], last = items[items.length - 1];
+        var used = items.reduce(function (n, o) { return n + o.b[K.fhi] - o.b[K.flo]; }, 0);
+        var gap = (last.b[K.fhi] - first.b[K.flo] - used) / (items.length - 1), at = first.b[K.fhi] + gap;
+        items.slice(1, -1).forEach(function (o) {
+          o.t[ax] = at + (o.b[K.c] - o.b[K.flo]);
+          at += o.b[K.fhi] - o.b[K.flo] + gap;
+        });
+      } else {
+        items.forEach(function (o) {
+          if (act === "left") o.t.x = L + (o.b.cx - o.b.l);
+          if (act === "right") o.t.x = R - (o.b.r - o.b.cx);
+          if (act === "hcenter") o.t.x = (L + R) / 2;
+          if (act === "top") o.t.y = T + (o.b.cy - o.b.t);
+          if (act === "bottom") o.t.y = B - (o.b.b - o.b.cy);
+          if (act === "vcenter") o.t.y = (T + B) / 2;
+        });
+      }
+      items.forEach(function (o) { var c = clamp(o.t, o.t.x, o.t.y); o.t.x = c.x; o.t.y = c.y; });
+      saveMoves(items, spread ? "Repartidas con la misma separación." : "Alineadas.");
+    }
+    function multiAction(act) {
+      if (act === "delete") return deleteTables(selList());
+      if (act === "duplicate") return duplicateTables(selList());
+      if (act === "rotate") return rotateSel(90);
+      arrange(act);
     }
 
     function addGuests(names, sideKey, menu, group) {
@@ -992,6 +1248,12 @@
     paneElems.addEventListener("click", function (e) {
       var b = e.target.closest("[data-add]");
       if (b) addElement(b.getAttribute("data-add"));
+    });
+    if (selectBtn) selectBtn.addEventListener("click", function () {
+      selecting = !selecting;
+      selectBtn.setAttribute("aria-pressed", String(selecting));
+      if (selecting) selGuest = null;
+      render();
     });
     if (gridBtn) gridBtn.addEventListener("click", function () {
       grid = !grid;
@@ -1030,16 +1292,20 @@
       if (!c) return;
       var id = c.getAttribute("data-guest");
       selGuest = selGuest === id ? null : id;
-      selTable = null;
+      setSel([]);
       render();
     });
 
     inspector.addEventListener("click", function (e) {
       var b;
-      if (e.target.closest("[data-close]")) { selGuest = null; selTable = null; return render(); }
+      if (e.target.closest("[data-close]")) { selGuest = null; setSel([]); return render(); }
       if ((b = e.target.closest("[data-unseat]"))) return unseat(b.getAttribute("data-unseat"));
-      if ((b = e.target.closest("[data-pick]"))) { selGuest = b.getAttribute("data-pick"); selTable = null; return render(); }
+      if ((b = e.target.closest("[data-pick]"))) { selGuest = b.getAttribute("data-pick"); setSel([]); return render(); }
       if ((b = e.target.closest("[data-edit]"))) return openEditor(b.getAttribute("data-edit"));
+      if ((b = e.target.closest("[data-multi]"))) {
+        multiAction(b.getAttribute("data-multi"));
+        return stage.focus({ preventScroll: true }); // el botón se vuelve a pintar: que sigan valiendo flechas, Supr y Esc
+      }
       if ((b = e.target.closest("[data-delguest]"))) {
         var g = byId(guests, b.getAttribute("data-delguest"));
         if (!g || !confirm("¿Eliminar a " + g.name + " de la lista de invitados?")) return;
@@ -1056,7 +1322,7 @@
       if (!t || !confirm("¿Eliminar «" + tableName(t) + "»?" + (n ? " Sus " + n + " invitados volverán a la lista." : ""))) return false;
       tables = tables.filter(function (x) { return x !== t; });
       guests.forEach(function (x) { if (x.table_id === t.id) { x.table_id = null; x.seat = null; } });
-      selTable = null;
+      setSel([]);
       render();
       sb.from("wedding_tables").delete().eq("id", t.id).then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
       return true;
@@ -1321,7 +1587,7 @@
 
     // Mesa grande en la ventana, escalada para llenar el recuadro.
     function drawEditorTable(v) {
-      var d = ed.d, f = ed.f, s = size(d), fp = footprint(d), pad = 16;
+      var d = ed.d, f = ed.f, s = size(d), fp = footprint0(d), pad = 16;
       var box = ed.drag ? ed.drag.box : null;
       if (!box) {
         var hw = Math.max(fp.l, fp.r) + pad, hh = Math.max(fp.t, fp.b) + pad;
@@ -1673,15 +1939,69 @@
     }
 
     var drag = null;
+    // Punto de la pantalla -> coordenadas del salón.
+    function stagePoint(e) {
+      var r = floor.getBoundingClientRect(), k = inv();
+      return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
+    }
+    // Sobre el suelo vacío: recuadro para seleccionar varias (con el dedo solo en modo «Seleccionar varias»,
+    // para no impedir el desplazamiento de la página). Un toque sin arrastrar quita la selección.
+    function startMarquee(e) {
+      if (ro) return;
+      var add = e.shiftKey || e.ctrlKey || e.metaKey || selecting;
+      drag = {
+        marquee: true, active: e.pointerType !== "touch" || selecting, sx: e.clientX, sy: e.clientY, p0: stagePoint(e),
+        add: add, base: add ? selIds() : [], hits: [], moved: false
+      };
+      if (!drag.active) return;
+      e.preventDefault();
+      try { stage.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
+    }
+    function marqueeStep(e) {
+      var a = drag.p0, p = stagePoint(e);
+      var l = Math.min(a.x, p.x), r = Math.max(a.x, p.x), t = Math.min(a.y, p.y), b = Math.max(a.y, p.y);
+      marqueeEl.style.left = l + "px";
+      marqueeEl.style.top = t + "px";
+      marqueeEl.style.width = r - l + "px";
+      marqueeEl.style.height = b - t + "px";
+      if (!marqueeEl.parentNode) stage.appendChild(marqueeEl);
+      // Entra todo lo que el recuadro toque (contando las sillas).
+      drag.hits = tables.filter(function (o) {
+        var bx = boxOf(o, o.x, o.y);
+        return bx.fr > l && bx.fl < r && bx.fb > t && bx.ft < b;
+      }).map(function (o) { return o.id; });
+      var on = drag.base.concat(drag.hits);
+      stage.querySelectorAll("[data-table]").forEach(function (n) {
+        n.classList.toggle("is-selected", on.indexOf(n.getAttribute("data-table")) !== -1);
+      });
+    }
+
     stage.addEventListener("pointerdown", function (e) {
       if (e.button !== 0) return;
+      if (e.target.closest("[data-rotate]")) {
+        // Tirador de girar. Con una sola mesa se puede arrastrar: el ángulo sigue al puntero.
+        var one = selTable && byId(tables, selTable), sp = stagePoint(e);
+        useRoom();
+        drag = {
+          rotate: true, sx: e.clientX, sy: e.clientY, moved: false, one: one || null,
+          x: one ? one.x : 0, y: one ? one.y : 0, r0: one ? rotOf(one) : 0,
+          a0: one ? Math.atan2(sp.y - one.y, sp.x - one.x) * 180 / Math.PI : 0
+        };
+        e.preventDefault();
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
+        return;
+      }
       var node = e.target.closest("[data-table]");
-      if (!node || e.target.closest(".pseat.is-taken")) return;
+      if (!node) return startMarquee(e);
+      if (e.target.closest(".pseat.is-taken")) return;
       var t = byId(tables, node.getAttribute("data-table"));
       useRoom();
       var scale = floor.clientWidth / STAGE_W;
       var handle = admin && e.target.closest("[data-handle]");
-      drag = { t: t, node: node, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, w: t.w, h: t.h, scale: scale, moved: false, target: e.target };
+      drag = {
+        t: t, node: node, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, w: t.w, h: t.h, scale: scale, moved: false, target: e.target,
+        toggle: e.shiftKey || e.ctrlKey || e.metaKey || selecting
+      };
       if (handle) {
         // El nodo se vuelve a pintar en cada paso: la captura va en el salón.
         drag.dir = handle.getAttribute("data-handle");
@@ -1690,10 +2010,40 @@
         try { stage.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
         return;
       }
+      // Es una de varias seleccionadas: se mueven todas juntas.
+      if (!ro && multi.length && isSel(t.id)) {
+        drag.group = selList().map(function (o) {
+          return { t: o, x0: o.x, y0: o.y, node: stage.querySelector('[data-table="' + o.id + '"]') };
+        });
+      }
       try { node.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
     });
     stage.addEventListener("pointermove", function (e) {
       if (!drag || ro) return;
+      if (drag.marquee) {
+        if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 5) return;
+        drag.moved = true;
+        if (drag.active) marqueeStep(e);
+        return;
+      }
+      if (drag.rotate) {
+        if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 5) return;
+        var rt = drag.one;
+        if (!rt) return; // varias: solo el clic (90°)
+        drag.moved = true;
+        var rp = stagePoint(e), step = e.altKey ? 1 : 15;
+        var turn = Math.atan2(rp.y - drag.y, rp.x - drag.x) * 180 / Math.PI - drag.a0;
+        rt.rot = rotOf({ rot: Math.round((drag.r0 + turn) / step) * step });
+        var rc = clamp(rt, drag.x, drag.y);
+        rt.x = rc.x; rt.y = rc.y;
+        var rn = stage.querySelector('[data-table="' + rt.id + '"]');
+        if (rn) redrawNode(rt, rn);
+        rotEl.textContent = rt.rot + "°";
+        rotEl.classList.add("is-turning");
+        placeRotate();
+        drawGuides(rt, true);
+        return;
+      }
       var dx = (e.clientX - drag.sx) / drag.scale, dy = (e.clientY - drag.sy) / drag.scale;
       if (!drag.moved && Math.abs(dx) + Math.abs(dy) < (drag.dir ? 1 : 5)) return;
       drag.moved = true;
@@ -1703,6 +2053,23 @@
         drawGuides(drag.t);
         return;
       }
+      if (drag.group) {
+        // La que se arrastra encaja con las que no se mueven; las demás la siguen.
+        moving = drag.group.map(function (o) { return o.t; });
+        var gp = snapPos(drag.t, drag.x + dx, drag.y + dy, e.altKey);
+        var gd = groupDelta(drag.group, gp.x - drag.x, gp.y - drag.y);
+        drag.group.forEach(function (o) {
+          var gs = size(o.t);
+          o.t.x = o.x0 + gd.x; o.t.y = o.y0 + gd.y;
+          if (!o.node) return;
+          o.node.classList.add("is-dragging");
+          o.node.style.left = o.t.x - gs.w / 2 + "px";
+          o.node.style.top = o.t.y - gs.h / 2 + "px";
+        });
+        drawGuides(drag.t);
+        placeRotate();
+        return;
+      }
       drag.node.classList.add("is-dragging");
       var p = snapPos(drag.t, drag.x + dx, drag.y + dy, e.altKey);
       var c = clamp(drag.t, p.x, p.y), s = size(drag.t);
@@ -1710,11 +2077,30 @@
       drag.node.style.left = c.x - s.w / 2 + "px";
       drag.node.style.top = c.y - s.h / 2 + "px";
       drawGuides(drag.t);
+      placeRotate();
     });
     function endDrag() {
       if (!drag) return;
       var d = drag;
       drag = null;
+      moving = null;
+      if (d.marquee) {
+        marqueeEl.remove();
+        if (d.moved && !d.active) return; // era un desplazamiento de la página con el dedo
+        var before = selIds().join();
+        if (d.moved) setSel(d.base.concat(d.hits));
+        else if (!d.add) setSel([]);
+        if (d.moved) selGuest = null;
+        if (d.moved || selIds().join() !== before) render();
+        if (d.active) stage.focus({ preventScroll: true }); // para Supr, Esc y Ctrl + A
+        return;
+      }
+      if (d.rotate) {
+        stage.focus({ preventScroll: true });
+        if (!d.moved) return rotateSel(90);
+        if (d.one.rot !== d.r0 || d.one.x !== d.x || d.one.y !== d.y) return update("wedding_tables", d.one, { rot: d.one.rot, x: d.one.x, y: d.one.y });
+        return placeRotate();
+      }
       d.node.classList.remove("is-dragging");
       restGuides();
       if (d.dir) {
@@ -1724,6 +2110,10 @@
         return;
       }
       if (d.moved) {
+        if (d.group) {
+          d.group.forEach(function (o) { if (o.node) o.node.classList.remove("is-dragging"); });
+          return saveMoves(d.group);
+        }
         if (d.t.x !== d.x || d.t.y !== d.y) update("wedding_tables", d.t, { x: d.t.x, y: d.t.y });
         return;
       }
@@ -1731,23 +2121,44 @@
       var s = d.target.closest("[data-seat]");
       if (selGuest && !ro) return seatGuest(selGuest, d.t.id, s ? Number(s.getAttribute("data-seat")) : null);
       selGuest = null;
+      // Mayús / Ctrl / ⌘ + clic (o el modo «Seleccionar varias»): añadir a la selección o quitar de ella.
+      if (!ro && d.toggle) {
+        lastTap = null;
+        toggleSel(d.t.id);
+        return render();
+      }
       // Doble clic / doble toque: abrir la ventana para editarlo y colocar sus sillas.
       // (A mano: el primer toque vuelve a pintar la mesa y el navegador no ve el doble clic.)
       var now = Date.now();
       if (!ro && lastTap && lastTap.id === d.t.id && now - lastTap.at < 450) {
         lastTap = null;
-        selTable = d.t.id;
+        setSel([d.t.id]);
         render();
         return openEditor(d.t.id);
       }
       lastTap = { id: d.t.id, at: now };
-      selTable = selTable === d.t.id ? null : d.t.id;
+      // Con varias seleccionadas, un toque se queda solo con esa; si no, la selecciona o la suelta.
+      setSel(multi.length || selTable !== d.t.id ? [d.t.id] : []);
       render();
     }
     var lastTap = null;
-    stage.addEventListener("pointerup", endDrag);
+    // Tras soltar, el foco vuelve a la mesa (se ha vuelto a pintar) para que sigan valiendo flechas, Supr y Esc.
+    stage.addEventListener("pointerup", function () {
+      var id = drag && drag.t && drag.t.id;
+      endDrag();
+      var again = id && !(dlg && dlg.open) && stage.querySelector('[data-table="' + id + '"]');
+      if (again) again.focus({ preventScroll: true });
+    });
     stage.addEventListener("pointercancel", function () {
-      if (drag) { Object.assign(drag.t, { x: drag.x, y: drag.y, w: drag.w, h: drag.h }); drag = null; renderFloor(); }
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+      moving = null;
+      marqueeEl.remove();
+      if (d.group) d.group.forEach(function (o) { o.t.x = o.x0; o.t.y = o.y0; });
+      else if (d.rotate) { if (d.one) Object.assign(d.one, { x: d.x, y: d.y, rot: d.r0 }); }
+      else if (d.t) Object.assign(d.t, { x: d.x, y: d.y, w: d.w, h: d.h });
+      renderFloor();
     });
 
     // Tocar a un invitado ya sentado: abrir su ficha.
@@ -1758,7 +2169,7 @@
       // Con otra persona seleccionada: sentarla en esa mesa (en la primera silla libre).
       if (selGuest && selGuest !== id && !ro) return seatGuest(selGuest, s.closest("[data-table]").getAttribute("data-table"), null);
       selGuest = selGuest === id ? null : id;
-      selTable = null;
+      setSel([]);
       render();
     });
     // Flechas: mover el elemento con foco de 1 en 1 (Mayús: 10; con retícula, de casilla en casilla).
@@ -1769,20 +2180,44 @@
       var n = nudged;
       nudged = null;
       restGuides();
-      if (!n || (n.t.x === n.x && n.t.y === n.y)) return;
-      var focused = stage.contains(document.activeElement);
-      update("wedding_tables", n.t, { x: n.t.x, y: n.t.y });
-      var again = focused && stage.querySelector('[data-table="' + n.t.id + '"]');
+      if (!n) return;
+      var fid = stage.contains(document.activeElement) && document.activeElement.getAttribute("data-table");
+      saveMoves(n.list);
+      var again = fid && stage.querySelector('[data-table="' + fid + '"]');
       if (again) again.focus();
     }
     stage.addEventListener("keydown", function (e) {
       var node = e.target.closest("[data-table]");
+      // Atajos de la selección: Esc la suelta, Ctrl / ⌘ + A las coge todas, Supr las elimina.
+      if (!ro && e.key === "Escape" && selIds().length) { setSel([]); return render(); }
+      if (!ro && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && tables.length) {
+        e.preventDefault();
+        selGuest = null;
+        setSel(tables.map(function (o) { return o.id; }));
+        render();
+        return stage.focus({ preventScroll: true });
+      }
+      if (!ro && (e.key === "Delete" || e.key === "Backspace") && selIds().length) {
+        e.preventDefault();
+        return void deleteTables(selList());
+      }
+      if (!ro && e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey && selIds().length) {
+        e.preventDefault();
+        rotateSel(e.shiftKey ? -90 : 90); // R gira; Mayús + R, al revés
+        return stage.focus({ preventScroll: true });
+      }
       if (node && !ro && ARROWS[e.key]) {
         e.preventDefault();
         var t = byId(tables, node.getAttribute("data-table")), a = ARROWS[e.key];
         if (!t) return;
         useRoom();
-        if (!nudged || nudged.t !== t) { saveNudge(); nudged = { t: t, x: t.x, y: t.y }; }
+        // Si es una de varias seleccionadas, se mueven todas.
+        var group = multi.length && isSel(t.id) ? selList() : [t];
+        var key = group.map(function (o) { return o.id; }).join();
+        if (!nudged || nudged.key !== key) {
+          saveNudge();
+          nudged = { key: key, list: group.map(function (o) { return { t: o, x0: o.x, y0: o.y }; }) };
+        }
         var nx = t.x, ny = t.y;
         if (grid && !e.shiftKey) {
           nx = a[0] ? (Math.round(t.x / GRID) + a[0]) * GRID : t.x;
@@ -1791,10 +2226,21 @@
           var step = e.shiftKey ? 10 : 1;
           nx += a[0] * step; ny += a[1] * step;
         }
-        var c = clamp(t, nx, ny);
-        t.x = c.x; t.y = c.y;
-        redrawNode(t, node).focus();
+        // Cada una se mueve lo mismo, sin que ninguna se salga del salón.
+        var now = group.map(function (o) { return { t: o, x0: o.x, y0: o.y }; });
+        var gd = groupDelta(now, nx - t.x, ny - t.y);
+        var focus = null;
+        group.forEach(function (o) {
+          o.x += gd.x; o.y += gd.y;
+          var n = o === t ? node : stage.querySelector('[data-table="' + o.id + '"]');
+          if (n) n = redrawNode(o, n);
+          if (o === t) focus = n;
+        });
+        if (focus) focus.focus();
+        moving = group.length > 1 ? group : null;
         drawGuides(t);
+        moving = null;
+        placeRotate();
         clearTimeout(nudgeTimer);
         nudgeTimer = setTimeout(saveNudge, 600);
         return;
@@ -1804,7 +2250,8 @@
       var id = node.getAttribute("data-table");
       if (selGuest && !ro) return seatGuest(selGuest, id, null);
       selGuest = null;
-      selTable = selTable === id ? null : id;
+      if (!ro && (e.shiftKey || e.ctrlKey || e.metaKey || selecting)) toggleSel(id);
+      else setSel(multi.length || selTable !== id ? [id] : []);
       render();
     });
 
