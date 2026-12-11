@@ -795,13 +795,38 @@
   $("d-delete").addEventListener("click", function () {
     var w = current && current.wedding;
     if (!w || w.owner_id) return;
-    if (!confirm("¿Eliminar la boda de " + ui.coupleName(w) + "? Se borrarán sus tareas, presupuesto y notas. No se puede deshacer.")) return;
-    sb.from("weddings").delete().eq("id", w.id).then(function (r) {
-      if (r.error) return say(auth.friendly(r.error), false);
-      flash = ["Boda de " + ui.coupleName(w) + " eliminada.", true];
-      location.hash = "#en-curso";
-    });
+    confirmDelete(w);
   });
+
+  // Ventana de confirmación antes de eliminar una boda (usa la base de .plan__dialog).
+  function confirmDelete(w) {
+    var name = ui.coupleName(w);
+    var cancel = el("button", { type: "button", className: "btn btn--ghost", text: "Cancelar" });
+    var ok = el("button", { type: "button", className: "btn btn--danger", text: "Sí, eliminar boda" });
+    var dlg = el("dialog", { className: "plan__dialog plan__dialog--small", "aria-labelledby": "del-wedding-title" }, [
+      el("div", { className: "plan__dlg" }, [
+        el("div", { className: "plan__dlg-head" }, [el("h3", { id: "del-wedding-title", text: "¿Eliminar la boda de " + name + "?" })]),
+        el("p", { className: "plan__dlg-warn", text: "Se borrarán sus tareas, presupuesto y notas. No se puede deshacer." }),
+        el("div", { className: "plan__dlg-actions" }, [el("span", { className: "plan__dlg-spacer" }), cancel, ok])
+      ])
+    ]);
+    function close() { if (dlg.open) dlg.close(); }
+    dlg.addEventListener("close", function () { dlg.remove(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); }); // clic fuera de la ventana
+    cancel.addEventListener("click", close);
+    ok.addEventListener("click", function () {
+      ok.disabled = cancel.disabled = true;
+      sb.from("weddings").delete().eq("id", w.id).then(function (r) {
+        close();
+        if (r.error) return say(auth.friendly(r.error), false);
+        flash = ["Boda de " + name + " eliminada.", true];
+        location.hash = "#en-curso";
+      });
+    });
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    cancel.focus(); // Enter por descuido no elimina
+  }
 
   // ---------- Navegación ----------
   function show(view) {
