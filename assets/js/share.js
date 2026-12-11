@@ -268,7 +268,7 @@
       if (data.show_seating) {
         views.push("mesas");
         window.LAmore.seating.plan($("s-plan"), data.wedding, {
-          readOnly: true, data: { tables: data.tables || [], guests: data.guests || [], flowers: data.flowers || [] }
+          readOnly: true, data: { tables: data.tables || [], guests: data.guests || [], flowers: data.flowers || [], chairs: data.chairs || [] }
         });
       }
       document.querySelectorAll(".share-nav__link").forEach(function (a) { a.hidden = views.indexOf(a.getAttribute("data-view")) === -1; });

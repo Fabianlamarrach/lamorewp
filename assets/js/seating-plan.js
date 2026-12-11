@@ -22,22 +22,32 @@
      de la mesa (wedding_tables.seat_layout) y cambiar a los invitados de silla.
      Se guarda todo junto al pulsar «Guardar».
    - Flores: en esa misma ventana se ponen flores sobre la mesa (hasta 12; la misma
-     puede repetirse) tocando las de la galería del equipo (tabla flowers, vista
-     «Flores» del admin) y se arrastran hasta su sitio. El superadmin puede subir
+     puede repetirse) tocando las de la galería del equipo (catalog_items, vista
+     «Catálogo» del admin) y se arrastran hasta su sitio. El superadmin puede subir
      ahí mismo fotos nuevas, que entran en la galería ya sin fondo (flowers.js): el
      arreglo sale recortado, tal cual, sobre la mesa. Con uno marcado se cambia su
      tamaño («Pequeño», «Centro», «Camino» o la barra) y se gira. wedding_tables.flowers
      guarda [{ id, x, y, w, r }]: x, y desde el centro, en fracción del ancho y el
      fondo; w = ancho en unidades del plano; r = giro en grados.
      Se ven sobre la mesa en el plano, en su ficha y en la lista impresa.
+   - Sillas (catálogo del equipo, categoría «silla»; ver catalog.js): el superadmin elige
+     la de la boda con el botón «Sillas» de arriba (weddings.chair_id) y, si una mesa
+     lleva otra, la de esa mesa en su ventana (wedding_tables.chair_id; vacío = la de la
+     boda). Cada silla del catálogo tiene un modelo (CHAIR_MODELS) y un color con los
+     que se dibuja en el plano y en 3D; su foto sale en la ficha de la mesa. La lista
+     impresa suma cuántas hacen falta de cada una (para el pedido al proveedor).
+   - «Ver en 3D»: abre el mismo salón en volumen (seating-3d.js, que se descarga
+     al pulsarlo): lo que se ve es lo que hay colocado en el plano. Con «Mover mesas»
+     se arrastran y giran ahí mismo, y se guarda igual que al moverlas en el plano.
    - Solo salen los invitados confirmados (toggle «Confirmado» de la
      lista de invitados); los que se añaden aquí entran confirmados.
-   - opts.readOnly + opts.data ({ tables, guests, flowers }): solo mirar (sin
+   - opts.readOnly + opts.data ({ tables, guests, flowers, chairs }): solo mirar (sin
      bandeja ni edición); lo usa la página del enlace compartido.
    Necesita session.js y wedding-ui.js. Textos de usuario siempre
    con textContent.
    ========================================================== */
 (function () {
+  var SELF = document.currentScript && document.currentScript.src; // para cargar seating-3d.js desde la misma carpeta
   var auth = window.LAmore.auth;
   var ui = window.LAmore.ui;
   var sb = auth.client;
@@ -71,6 +81,25 @@
   var GRID = 25, SNAP_PX = 6; // retícula (unidades del lienzo) y distancia de imán (píxeles de pantalla)
   // Escala del plano: 1 unidad = 2 cm (silla ~48 cm, ~68 cm por comensal; salón de 20 x 12,5 m).
   var CM = 2;
+  // Sillas «próximamente»: con false no se cargan ni se eligen (ni botón «Sillas» ni «Sillas de la
+  // mesa»; todas las mesas llevan la de siempre) y en el catálogo la pestaña sale como «Próximamente».
+  // La base de datos ya está lista (catalog_items, weddings.chair_id, wedding_tables.chair_id).
+  var CHAIRS_READY = false;
+  // Modelos de silla: cómo se dibuja cada una en el plano (CSS .pseat--<modelo>) y en 3D
+  // (seating-3d.js). color = el de siempre de ese modelo (en el catálogo se puede cambiar).
+  var CHAIR_MODELS = {
+    chiavari: { label: "Chiavari / Tiffany", color: "#c9a45c" },
+    crossback: { label: "Crossback (madera, respaldo en X)", color: "#8a5a36" },
+    thonet: { label: "Bistró / Thonet (madera curvada)", color: "#5b3b27" },
+    medallon: { label: "Medallón / Luis XV (tapizada)", color: "#ece3d3" },
+    ghost: { label: "Acrílica transparente (Ghost)", color: "#d9e6ee" },
+    plegable: { label: "Plegable", color: "#f1f0ec" }
+  };
+  // { model, color } de una silla del catálogo (props), con lo de por defecto si falta algo.
+  function chairStyle(c) {
+    var p = (c && c.props) || {}, model = CHAIR_MODELS[p.model] ? p.model : "chiavari";
+    return { model: model, color: /^#[0-9a-f]{6}$/i.test(p.color || "") ? p.color : CHAIR_MODELS[model].color };
+  }
   var MAX_FLOWERS = 12; // flores por mesa (el mismo tope que el check de wedding_tables.flowers)
   // Ancho de un arreglo sobre la mesa, en unidades del plano (1 = 2 cm): suelto, centro y lo mínimo.
   var FLOWER = { min: 8, small: 14, center: 30 };
@@ -442,7 +471,8 @@
     // opts.tab: pestaña de la bandeja con la que se abre; opts.onTab: avisa al cambiar.
     var tab = opts.tab === "elementos" && !ro ? "elementos" : "invitados";
     var hasGroup = false; // la columna group_name existe (migración aplicada)
-    var catalog = [], hasFlowers = false; // galería de flores del equipo (si la migración está aplicada)
+    var flowerCat = [], hasFlowers = false; // galería de flores del equipo (si la migración está aplicada)
+    var chairCat = [], hasChairs = false;   // sillas del catálogo del equipo (ídem)
     // Medidas del salón (plan_w / plan_h de la boda). Desde admin la boda llega sin ellas: se leen en load().
     var roomW = roomSize(wedding.plan_w, ROOM_W), roomH = roomSize(wedding.plan_h, ROOM_H);
     var hasRoom = wedding.plan_w != null; // las columnas existen (migración aplicada)
@@ -477,7 +507,7 @@
     // Flores colocadas en la mesa: { f: flor de la galería, x, y, w, r, aspect } (las que ya no están en la galería no cuentan).
     function flowersOf(t) {
       return (Array.isArray(t.flowers) ? t.flowers : []).map(function (p) {
-        var f = p && byId(catalog, p.id);
+        var f = p && byId(flowerCat, p.id);
         return f ? { f: f, x: Number(p.x) || 0, y: Number(p.y) || 0, w: Math.max(FLOWER.min, Number(p.w) || FLOWER.center),
           r: ((Math.round(Number(p.r) || 0) % 360) + 360) % 360, aspect: Number(f.aspect) || 1 } : null;
       }).filter(Boolean);
@@ -495,6 +525,31 @@
       return flowerKinds(t).map(function (k) { return k.f.name + (k.n > 1 ? " × " + k.n : ""); }).join(", ");
     }
     function flowerImg(f) { return el("img", { src: f.image_url, alt: "", loading: "lazy", draggable: "false" }); }
+    // Silla de la boda (null: la de siempre) y la de una mesa: la suya o, si no tiene, la de la boda.
+    function weddingChair() { return (wedding.chair_id && byId(chairCat, wedding.chair_id)) || null; }
+    function ownChair(t) { return (t.chair_id && byId(chairCat, t.chair_id)) || null; }
+    function chairOf(t) { return isTable(t) ? ownChair(t) || weddingChair() : null; }
+    // Cuántas sillas hacen falta de cada una: [{ c: silla o null (sin elegir), n }].
+    function chairTotals() {
+      var out = [];
+      tables.filter(isTable).forEach(function (t) {
+        var c = chairOf(t), k = out.filter(function (x) { return x.c === c; })[0];
+        if (k) k.n += t.seats; else out.push({ c: c, n: t.seats });
+      });
+      return out.sort(function (a, b) { return !a.c ? 1 : !b.c ? -1 : b.n - a.n; });
+    }
+    function chairTotalsText() {
+      var list = chairTotals();
+      if (!list.some(function (x) { return x.c; })) return "";
+      return list.map(function (x) { return (x.c ? x.c.name : "sin elegir") + " × " + x.n; }).join(", ");
+    }
+    // Muestra de la silla vista desde arriba, como en el plano.
+    function chairSwatch(c) {
+      var st = c && chairStyle(c);
+      var n = el("span", { className: "chair-swatch pseat" + (st ? " pseat--" + st.model : ""), "aria-hidden": "true" }, [el("span", { className: "pseat__chair" })]);
+      if (st) n.style.setProperty("--chair", st.color);
+      return n;
+    }
     function fail(err) { toast(auth.friendly(err), true); load(); }
     function guestsChanged() { if (opts.onGuestChange) opts.onGuestChange(); } // p. ej. refrescar la pestaña «Invitados»
 
@@ -517,6 +572,10 @@
     // ---------- Estructura ----------
     var stats = el("p", { className: "plan__stats" });
     var printBtn = el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Imprimir plano" });
+    var view3dBtn = el("button", {
+      type: "button", className: "btn btn--sm btn--ghost plan__3d-btn", text: "Ver en 3D",
+      title: "Ver el salón en 3D, tal como está colocado en el plano"
+    });
     var gridBtn = ro ? null : el("button", {
       type: "button", className: "btn btn--sm btn--ghost plan__grid-btn", "aria-pressed": String(grid),
       title: "Mostrar una retícula y encajar los elementos en ella", text: "Retícula"
@@ -530,7 +589,11 @@
     var roomBtn = el(admin ? "button" : "span", admin
       ? { type: "button", className: "btn btn--sm btn--ghost plan__room-btn", title: "Cambiar las medidas del salón" }
       : { className: "plan__room-size" });
-    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [roomBtn, selectBtn, gridBtn, printBtn])]);
+    // Silla de la boda: el superadmin la elige; el resto solo la ve.
+    var chairBtn = el(admin ? "button" : "span", admin
+      ? { type: "button", className: "btn btn--sm btn--ghost plan__chair-btn", title: "Elegir la silla de esta boda" }
+      : { className: "plan__room-size plan__chair-btn" });
+    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [chairBtn, roomBtn, selectBtn, gridBtn, view3dBtn, printBtn])]);
 
     var stage = el("div", { className: "plan__stage", tabindex: "-1" });
     var marqueeEl = el("div", { className: "plan__marquee", "aria-hidden": "true" });
@@ -760,12 +823,12 @@
     // Sillas (debajo del mantel) con el invitado sentado encima, mantel, platos y número.
     // who(i): invitado de la silla i. picked(g, i): silla resaltada. editor: en la ventana de la mesa.
     function drawTable(node, t, who, picked, editor) {
-      var s = size(t), i, p;
+      var s = size(t), i, p, ch = chairOf(t), st = ch && chairStyle(ch);
       for (i = 0; i < t.seats; i++) {
         p = seatPos(t, i);
         var g = who(i), gr = g && groupOf(g), m = g && (MENUS[g.menu] || MENUS.normal);
         var seat = el("div", {
-          className: "pseat" + (g ? " is-taken" + (g.menu !== "normal" ? " has-menu" : "") : "") + (picked(g, i) ? " is-selected" : ""),
+          className: "pseat" + (st ? " pseat--" + st.model : "") + (g ? " is-taken" + (g.menu !== "normal" ? " has-menu" : "") : "") + (picked(g, i) ? " is-selected" : ""),
           "data-seat": i,
           title: (editor ? "Silla " + (i + 1) + (g ? ": " : " libre") : "") + (g ? g.name + (m[1] ? " · " + m[0] : "") : editor ? "" : "Silla " + (i + 1) + " libre")
         }, [
@@ -773,6 +836,7 @@
           g ? el("span", { className: "pseat__av" }, [initials(g.name), m[1] ? el("span", { className: "pseat__menu", text: m[1] }) : null]) : null
         ]);
         if (g) { seat.setAttribute("data-guest", g.id); seat.draggable = !ro && !editor; seat.style.setProperty("--c", gr.color); }
+        if (st) seat.style.setProperty("--chair", st.color);
         seat.style.left = s.w / 2 + p.x + "px";
         seat.style.top = s.h / 2 + p.y + "px";
         seat.style.setProperty("--r", p.rot + "deg");
@@ -977,11 +1041,14 @@
     function renderPrint() {
       printList.textContent = "";
       printList.appendChild(el("h3", { text: "Mesas · " + ui.coupleName(wedding) }));
+      var totals = chairTotalsText();
+      if (totals) printList.appendChild(el("p", { className: "plan__print-chairs", text: "Sillas: " + totals }));
       tables.filter(isTable).forEach(function (t) {
         var seated = seatedAt(t.id).sort(function (a, b) { return a.seat - b.seat; });
-        var fl = flowerText(t);
+        var fl = flowerText(t), own = ownChair(t);
         printList.appendChild(el("div", { className: "plan__print-table" }, [
           el("h4", { text: tableName(t) + " (" + seated.length + "/" + t.seats + ")" }),
+          own && own !== weddingChair() ? el("p", { className: "plan__print-flowers", text: "Sillas: " + own.name }) : null,
           fl ? el("p", { className: "plan__print-flowers", text: "Flores: " + fl }) : null,
           el("ol", null, seated.map(function (g) {
             return el("li", { text: g.name + (g.menu !== "normal" ? " — " + MENUS[g.menu][0] : "") + (g.notes ? " (" + g.notes + ")" : "") });
@@ -1037,6 +1104,18 @@
       ]);
     }
 
+    // Silla de la mesa en su ficha: foto, nombre y si es solo de esta mesa.
+    function chairChip(t) {
+      var c = chairOf(t);
+      if (!c) return null;
+      return el("div", { className: "plan__card-flowers" }, [
+        el("p", { className: "plan__dlg-label", text: "Sillas" }),
+        el("ul", { className: "plan__chips" }, [
+          el("li", { className: "plan__chip", title: c.notes || null }, [flowerImg(c), el("span", { text: c.name + (ownChair(t) && wedding.chair_id !== c.id ? " · solo esta mesa" : "") })])
+        ])
+      ]);
+    }
+
     // Ficha de solo lectura (enlace compartido).
     function renderReadOnlyCard(t, g) {
       var info = function (label, value) {
@@ -1053,7 +1132,7 @@
       }
       var n = seatedAt(t.id).length;
       inspector.appendChild(el("div", { className: "plan__card" }, cardHead(tableName(t),
-        KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" : "")).concat([seatedList(t, false), flowerChips(t)])));
+        KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" : "")).concat([seatedList(t, false), chairChip(t), flowerChips(t)])));
     }
 
     function renderInspector() {
@@ -1112,6 +1191,7 @@
         inspector.appendChild(el("div", { className: "plan__card" }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" + (customLayout(t) ? " · sillas colocadas a mano" : "") : "")).concat([
           seatedList(t, true),
+          chairChip(t),
           flowerChips(t),
           el("div", { className: "plan__card-actions" }, [
             el("button", { type: "button", className: "btn btn--sm", "data-edit": t.id, text: isTable(t) ? "Editar mesa y sillas" : "Editar" }),
@@ -1156,7 +1236,17 @@
       ])));
     }
 
+    function renderChairBtn() {
+      var c = weddingChair();
+      chairBtn.textContent = "";
+      if (c) chairBtn.appendChild(chairSwatch(c));
+      chairBtn.appendChild(document.createTextNode(c ? c.name : "Sillas"));
+      chairBtn.title = admin ? (c ? "Silla de la boda: " + c.name + ". Clic para cambiarla" : "Elegir la silla de esta boda") : "Silla de la boda";
+      chairBtn.hidden = admin ? !hasChairs : !c;
+    }
+
     function render() {
+      renderChairBtn();
       renderStats();
       renderTabs();
       renderList();
@@ -1170,7 +1260,8 @@
       if (opts.data) {
         tables = opts.data.tables || [];
         guests = confirmedOnly(opts.data.guests);
-        catalog = opts.data.flowers || [];
+        flowerCat = opts.data.flowers || [];
+        chairCat = CHAIRS_READY ? opts.data.chairs || [] : [];
         hasGroup = true;
         render();
         return Promise.resolve();
@@ -1182,8 +1273,10 @@
         sb.from("wedding_guests").select("group_name").limit(1),
         // Medidas del salón (si la migración aún no se ha aplicado, el de siempre: 20 x 12,5 m)
         sb.from("weddings").select("plan_w, plan_h").eq("id", wedding.id).maybeSingle(),
-        // Galería de flores (si la migración aún no se ha aplicado, las mesas van sin flores)
-        sb.from("flowers").select("id, name, notes, image_url, aspect").order("name")
+        // Flores y sillas del catálogo (si la migración aún no se ha aplicado, las mesas van sin ellas)
+        sb.from("catalog_items").select("id, category, name, notes, image_url, aspect, props").in("category", ["flor", "silla"]).order("name"),
+        // Silla de la boda (desde admin la boda llega sin ella)
+        sb.from("weddings").select("chair_id").eq("id", wedding.id).maybeSingle()
       ]).then(function (res) {
         if (res[0].error || res[1].error) return toast(auth.friendly(res[0].error || res[1].error), true);
         hasRoom = !res[3].error && !!res[3].data;
@@ -1195,7 +1288,11 @@
         guests = confirmedOnly(res[1].data);
         hasGroup = !res[2].error;
         hasFlowers = !res[4].error;
-        catalog = hasFlowers ? res[4].data : [];
+        hasChairs = CHAIRS_READY && hasFlowers;
+        var items = hasFlowers ? res[4].data : [];
+        flowerCat = items.filter(function (x) { return x.category === "flor"; });
+        chairCat = hasChairs ? items.filter(function (x) { return x.category === "silla"; }) : [];
+        if (!res[5].error && res[5].data) wedding.chair_id = res[5].data.chair_id;
         showGroupInputs();
         if (selGuest && !byId(guests, selGuest)) selGuest = null;
         setSel(selIds()); // fuera las que ya no existen
@@ -1305,7 +1402,7 @@
       var rows = list.map(function (t) {
         var numbered = isTable(t) && (badgeText(t).num || !(t.name || "").trim());
         var row = { wedding_id: wedding.id, name: numbered ? "Mesa " + (++num) : ((t.name || KINDS[t.kind].label).slice(0, 52) + " (copia)") };
-        ["kind", "seats", "w", "h", "head_side", "long_side", "seat_layout", "rot", "flowers"].forEach(function (k) { if (k in t) row[k] = t[k]; });
+        ["kind", "seats", "w", "h", "head_side", "long_side", "seat_layout", "rot", "flowers", "chair_id"].forEach(function (k) { if (k in t) row[k] = t[k]; });
         var c = clamp(t, t.x + 40, t.y + 40);
         row.x = c.x; row.y = c.y;
         return row;
@@ -1396,6 +1493,59 @@
       gridBtn.setAttribute("aria-pressed", String(grid));
       try { localStorage.setItem("lamore.plan.grid", grid ? "1" : "0"); } catch (err) { /* sin almacenamiento */ }
       renderFloor();
+    });
+    // Lo que hay en el salón, ya medido, para la vista en 3D (seating-3d.js).
+    function scene3d() {
+      return {
+        roomW: roomW, roomH: roomH, unit: CM / 100,
+        sizeText: metersShort(roomW) + " × " + metersShort(roomH) + " m",
+        names: [wedding && wedding.partner1_name, wedding && wedding.partner2_name].filter(Boolean),
+        // «Mover mesas» en 3D: mismos límites y mismo guardado que al arrastrar en el plano.
+        edit: ro ? null : {
+          clamp: function (id, x, y) { var t = byId(tables, id); useRoom(); return t ? clamp(t, x, y) : { x: x, y: y }; },
+          move: function (id, x, y) {
+            var t = byId(tables, id);
+            if (!t) return;
+            useRoom();
+            update("wedding_tables", t, clamp(t, x, y));
+          },
+          rotate: function (id) {
+            var t = byId(tables, id);
+            if (!t || !canRotate()) return null;
+            useRoom();
+            t.rot = rotOf({ rot: rotOf(t) + 90 });
+            var c = clamp(t, t.x, t.y), patch = { rot: t.rot, x: c.x, y: c.y };
+            update("wedding_tables", t, patch);
+            return patch;
+          }
+        },
+        items: tables.map(function (t) {
+          var s = size(t), table = isTable(t), seats = table ? layout(t) : [];
+          return {
+            id: t.id, kind: t.kind, name: tableName(t), x: t.x, y: t.y, w: s.w, h: s.h, rot: rotOf(t), foot: footprint0(t),
+            chairs: seats.map(function (p) { return chairAt(s, p); }),
+            chair: chairOf(t) ? chairStyle(chairOf(t)) : null, // { model, color }; null: la de siempre
+            plates: seats.map(function (p, i) { var c = platePos(t, i); return { x: c.x, y: c.y, rot: chairAt(s, p).rot }; }),
+            flowers: table ? flowersOf(t).map(function (o) { return { url: o.f.image_url, x: o.x * s.w, y: o.y * s.h, w: o.w, aspect: o.aspect }; }) : []
+          };
+        })
+      };
+    }
+    var loading3d = null;
+    view3dBtn.addEventListener("click", function () {
+      if (!loading3d) {
+        loading3d = window.LAmore.seating3d ? Promise.resolve() : new Promise(function (ok, ko) {
+          var sc = document.createElement("script");
+          sc.src = new URL("seating-3d.js?v=20261223", SELF || location.href).href;
+          sc.onload = ok;
+          sc.onerror = function () { sc.remove(); ko(); };
+          document.head.appendChild(sc);
+        });
+      }
+      loading3d.then(function () { window.LAmore.seating3d.open(scene3d()); }, function () {
+        loading3d = null;
+        toast("No se ha podido cargar la vista en 3D. Revisa la conexión.", true);
+      });
     });
     printBtn.addEventListener("click", function () {
       document.body.classList.add("printing-plan");
@@ -1545,8 +1695,10 @@
       f.list = el("div", { className: "plan__dlg-seated" });
       f.add = table ? el("select", { "aria-label": "Sentar a un invitado en esta mesa" }) : null;
       f.out = el("p", { className: "plan__dlg-warn", role: "status" });
+      // Sillas de la mesa (superadmin): la de la boda u otra del catálogo solo para esta mesa.
+      f.chairs = table && admin && hasChairs && chairCat.length ? el("div") : null;
       // Flores: galería para ponerlas en la mesa, las ya puestas (con su ×) y, el superadmin, subir fotos.
-      var canFlowers = table && hasFlowers, canUpload = canFlowers && admin && !!window.LAmore.flowers;
+      var canFlowers = table && hasFlowers, canUpload = canFlowers && admin && !!window.LAmore.catalog;
       f.flowers = canFlowers ? el("div", { className: "plan__flowers", role: "group", "aria-label": "Flores de la galería: toca una para ponerla en la mesa" }) : null;
       f.placed = el("ul", { className: "plan__chips plan__chips--placed", "aria-label": "Flores puestas en la mesa" });
       f.flowersNote = el("p", { className: "plan__card-sub", role: "status" });
@@ -1562,7 +1714,7 @@
         ])
       ]);
       f.upload = canUpload ? el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Subir fotos de flores" }) : null;
-      f.file = canUpload ? el("input", { type: "file", accept: window.LAmore.flowers.IMAGE_TYPES.join(","), multiple: true, hidden: true }) : null;
+      f.file = canUpload ? el("input", { type: "file", accept: window.LAmore.catalog.IMAGE_TYPES.join(","), multiple: true, hidden: true }) : null;
 
       if (table) {
         f.floor = el("div", { className: "plan__editor-floor" });
@@ -1597,6 +1749,9 @@
                 field(round ? "Diámetro (cm)" : "Ancho (cm)", f.w), f.h ? field("Fondo (cm)", f.h) : null
               ]),
               el("p", { className: "plan__card-sub" }, ["También puedes tirar de los bordes en el plano. ", f.autosize])
+            ]) : null,
+            f.chairs ? el("fieldset", { className: "plan__dlg-set" }, [
+              el("legend", { text: "Sillas de la mesa" }), f.chairs
             ]) : null,
             f.flowers ? el("fieldset", { className: "plan__dlg-set" }, [
               el("legend", { text: "Flores de la mesa" }), f.flowers, f.placed, f.fctl, f.flowersNote,
@@ -1648,7 +1803,7 @@
       // Tocar una flor de la galería la pone en la mesa (en el primer sitio libre); después se arrastra.
       function putFlower(id) {
         if (d.flowers.length >= MAX_FLOWERS) return false;
-        var sz = size(d), x = byId(catalog, id), o = { w: FLOWER.center, r: 0, aspect: (x && Number(x.aspect)) || 1 };
+        var sz = size(d), x = byId(flowerCat, id), o = { w: FLOWER.center, r: 0, aspect: (x && Number(x.aspect)) || 1 };
         o.w = Math.min(o.w, flowerFit(d, o));
         var spot = flowerSlots(d).filter(function (sl) {
           return !d.flowers.some(function (p) { return Math.hypot((p.x - sl.x) * sz.w, (p.y - sl.y) * sz.h) < 14; });
@@ -1683,6 +1838,14 @@
         });
         renderEditor();
       });
+      if (f.chairs) f.chairs.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-chair]");
+        if (!b) return;
+        d.chair_id = b.getAttribute("data-chair") || null;
+        renderEditor();
+        var again = f.chairs.querySelector('[data-chair="' + (d.chair_id || "") + '"]');
+        if (again) again.focus();
+      });
       if (f.flowers) {
         f.flowers.addEventListener("click", function (e) {
           var b = e.target.closest("[data-flower]");
@@ -1707,9 +1870,9 @@
           renderEditor();
           files.reduce(function (chain, file) {
             return chain.then(function () {
-              return window.LAmore.flowers.add(file).then(function (row) {
-                catalog.push(row);
-                catalog.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
+              return window.LAmore.catalog.add(file, "flor").then(function (row) {
+                flowerCat.push(row);
+                flowerCat.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
                 if (row.warn) { errors.push(row.warn); delete row.warn; }
                 if (ed === mine) putFlower(row.id);
               }).catch(function (err) { errors.push(auth.friendly(err)); });
@@ -1813,11 +1976,16 @@
       free.forEach(function (g) { f.add.appendChild(el("option", { value: g.id, text: g.name })); });
       f.add.disabled = !free.length;
 
+      if (f.chairs) {
+        var wc = weddingChair();
+        f.chairs.textContent = "";
+        f.chairs.appendChild(chairPicker({ name: "Las de la boda", sub: wc ? wc.name : "La de siempre", item: wc }, ownChair(d) ? d.chair_id : ""));
+      }
       if (f.flowers) {
         var placed = flowersOf(d), maxed = placed.length >= MAX_FLOWERS, kinds = flowerKinds(d);
         if (ed.fsel != null && ed.fsel >= placed.length) ed.fsel = null;
         f.flowers.textContent = "";
-        catalog.forEach(function (x) {
+        flowerCat.forEach(function (x) {
           var k = kinds.filter(function (o) { return o.f === x; })[0];
           var b = el("button", { type: "button", className: "plan__flower" + (k ? " is-used" : ""), "data-flower": x.id,
             title: (maxed ? "Máximo " + MAX_FLOWERS + " flores por mesa" : "Poner en la mesa") + ": " + x.name + (x.notes ? " · " + x.notes : ""),
@@ -1827,7 +1995,7 @@
           b.disabled = maxed;
           f.flowers.appendChild(b);
         });
-        f.flowers.hidden = !catalog.length;
+        f.flowers.hidden = !flowerCat.length;
         f.placed.textContent = "";
         placed.forEach(function (o, i) {
           f.placed.appendChild(el("li", { className: "plan__chip" + (ed.fsel === i ? " is-picked" : "") }, [
@@ -1847,7 +2015,7 @@
           f.upload.textContent = ed.busy ? "Subiendo…" : "Subir fotos de flores";
         }
         f.flowersNote.textContent = ed.error ? ed.error
-          : !catalog.length ? (admin ? "Aún no hay flores en la galería: sube aquí sus fotos (también en el menú «Flores»)." : "Vuestra wedding planner aún no ha subido flores a la galería.")
+          : !flowerCat.length ? (admin ? "Aún no hay flores en el catálogo: sube aquí sus fotos (también en el menú «Catálogo»)." : "Vuestra wedding planner aún no ha subido flores a la galería.")
           : ed.busy ? "Quitando el fondo de la foto y subiéndola… La primera vez tarda un poco más."
           : !placed.length ? "Toca un arreglo para ponerlo en la mesa; después arrástralo hasta su sitio. Puedes repetir el mismo."
           : "Arrastra cada arreglo sobre la mesa (o con las flechas; Supr lo quita). Márcalo para cambiar su tamaño o girarlo. " + placed.length + " de " + MAX_FLOWERS + ".";
@@ -2037,6 +2205,7 @@
           });
           if (JSON.stringify(fl) !== JSON.stringify(t.flowers || [])) patch.flowers = fl;
         }
+        if (f.chairs && (d.chair_id || null) !== (t.chair_id || null)) patch.chair_id = d.chair_id || null;
         patch.seat_layout = sameAsAuto(d) ? null : d.seat_layout.map(function (p) { return { s: p.s, f: Math.round(p.f * 1e4) / 1e4 }; });
       }
       if (admin) {
@@ -2090,6 +2259,96 @@
     var editorRO = window.ResizeObserver ? new ResizeObserver(function () {
       if (ed && !ed.drag && ed.f.floor) drawEditorTable(occView());
     }) : null;
+
+    // ---------- Ventana «Sillas de la boda» (superadmin) ----------
+    // Una silla del catálogo para todas las mesas (o la de siempre). Las mesas que llevan otra
+    // la conservan, salvo que se marque ponerles también esta.
+    // Botones para elegir una silla: el primero (value "") es la opción sin silla propia.
+    function chairPicker(first, value) {
+      var box = el("div", { className: "plan__flowers plan__chairs", role: "radiogroup", "aria-label": "Sillas del catálogo" });
+      [{ id: "", name: first.name, sub: first.sub, item: first.item }].concat(chairCat.map(function (c) {
+        return { id: c.id, name: c.name, sub: (CHAIR_MODELS[chairStyle(c).model] || {}).label, item: c };
+      })).forEach(function (o) {
+        var on = (value || "") === o.id;
+        box.appendChild(el("button", {
+          type: "button", className: "plan__flower plan__chair" + (on ? " is-used" : ""), role: "radio", "aria-checked": String(on),
+          "data-chair": o.id, title: o.name + (o.item && o.item.notes ? " · " + o.item.notes : "")
+        }, [
+          o.item && o.item.image_url ? flowerImg(o.item) : el("span", { className: "plan__chair-none" }, [chairSwatch(o.item)]),
+          el("span", { text: o.name }),
+          o.sub ? el("small", { text: o.sub }) : null
+        ]));
+      });
+      return box;
+    }
+    function openChairs() {
+      if (!dlg || !admin) return;
+      closeEditor();
+      var pick = wedding.chair_id && byId(chairCat, wedding.chair_id) ? wedding.chair_id : "";
+      var others = tables.filter(function (t) { return isTable(t) && ownChair(t); });
+      var picker = el("div");
+      var all = el("input", { type: "checkbox" });
+      var allRow = others.length ? el("label", { className: "check" }, [all, el("span", {
+        text: "Ponerla también en " + (others.length === 1 ? "la mesa que lleva otra (" + tableName(others[0]) + ")" : "las " + others.length + " mesas que llevan otra")
+      })]) : null;
+      function draw() {
+        picker.textContent = "";
+        picker.appendChild(chairPicker({ name: "La de siempre", sub: "Sin elegir" }, pick));
+      }
+      var form = el("form", { className: "plan__dlg", novalidate: true }, [
+        el("div", { className: "plan__dlg-head" }, [
+          el("div", null, [el("h3", { id: "plan-chairs-title", text: "Sillas de la boda" }),
+            el("p", { className: "plan__card-sub", text: "La que llevan todas las mesas. Si una mesa necesita otra, se cambia en su ventana («Editar mesa y sillas»)." })]),
+          el("button", { type: "button", className: "plan__close", "data-dlg-close": "1", "aria-label": "Cerrar sin guardar", text: "×" })
+        ]),
+        el("div", { className: "plan__dlg-body" }, [
+          el("div", { className: "plan__dlg-fields" }, [
+            chairCat.length ? picker : el("p", { className: "plan__dlg-warn", text: "Aún no hay sillas en el catálogo: añádelas en el menú «Catálogo», pestaña «Sillas»." }),
+            allRow
+          ])
+        ]),
+        el("div", { className: "plan__dlg-actions" }, [
+          el("span", { className: "plan__dlg-spacer" }),
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-dlg-close": "1", text: "Cancelar" }),
+          el("button", { type: "submit", className: "btn btn--sm", text: "Guardar" })
+        ])
+      ]);
+      form.addEventListener("click", function (e) {
+        if (e.target.closest("[data-dlg-close]")) return closeRoom();
+        var b = e.target.closest("[data-chair]");
+        if (b) { pick = b.getAttribute("data-chair"); draw(); var again = picker.querySelector('[data-chair="' + pick + '"]'); if (again) again.focus(); }
+      });
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        closeRoom();
+        saveChairs(pick || null, all.checked ? others : []);
+      });
+      draw();
+      dlg.className = "plan__dialog plan__dialog--small";
+      dlg.setAttribute("aria-labelledby", "plan-chairs-title");
+      dlg.textContent = "";
+      dlg.appendChild(form);
+      roomOpen = true; // se cierra igual que la de medidas (closeRoom)
+      dlg.showModal();
+    }
+    function saveChairs(id, clear) {
+      if (id === (wedding.chair_id || null) && !clear.length) return;
+      wedding.chair_id = id;
+      clear.forEach(function (t) { t.chair_id = null; });
+      render();
+      var c = weddingChair();
+      sb.from("weddings").update({ chair_id: id }).eq("id", wedding.id).then(function (r) {
+        if (r.error) return fail(r.error);
+        return Promise.all(clear.map(function (t) {
+          return sb.from("wedding_tables").update({ chair_id: null }).eq("id", t.id);
+        })).then(function (rs) {
+          var bad = rs.filter(function (x) { return x.error; })[0];
+          if (bad) return fail(bad.error);
+          toast(c ? "Silla de la boda: " + c.name + "." : "Las mesas llevan la silla de siempre.");
+        });
+      });
+    }
+    if (admin) chairBtn.addEventListener("click", openChairs);
 
     // ---------- Ventana «Medidas del salón» (superadmin) ----------
     // Ancho y largo en metros. El salón no puede quedar más pequeño que el elemento más grande
@@ -2591,6 +2850,7 @@
 
     return {
       setWedding: function (w) {
+        if (!("chair_id" in w)) w.chair_id = wedding.chair_id; // desde admin llega sin ella
         wedding = w;
         if (w.plan_w != null) { roomW = roomSize(w.plan_w, roomW); roomH = roomSize(w.plan_h, roomH); }
         fillSideSelects();
@@ -2600,5 +2860,5 @@
     };
   }
 
-  window.LAmore.seating = { plan: seatingPlan };
+  window.LAmore.seating = { plan: seatingPlan, CHAIR_MODELS: CHAIR_MODELS, CHAIRS_READY: CHAIRS_READY, chairStyle: chairStyle };
 })();

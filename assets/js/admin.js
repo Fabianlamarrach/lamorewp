@@ -5,7 +5,8 @@
      #en-curso     bodas en consulta / presupuestada / confirmada
      #nueva        alta de una boda (con o sin cuenta de pareja)
      #historial    bodas celebradas y canceladas
-     #flores       galería de flores para elegir en cada mesa (flowers.js)
+     #catalogo[/<categoría>]  catálogo del equipo: flores y sillas para elegir en
+                   el plano de cada boda (catalog.js); #flores lleva a #catalogo
      #usuarios     roles y cuentas
      #boda=<novios>[/<pestaña>[/<subpestaña>]]  (p. ej. #boda=ana-y-luis/mesas)
                    detalle: datos, notas internas, timing, tareas, presupuesto y
@@ -21,7 +22,7 @@
   var me = null;
 
   var ACTIVE = ["consulta", "presupuestada", "confirmada"];
-  var VIEWS = ["resumen", "en-curso", "nueva", "historial", "flores", "usuarios", "boda"];
+  var VIEWS = ["resumen", "en-curso", "nueva", "historial", "catalogo", "usuarios", "boda"];
 
   var weddings = [];
   var users = [];
@@ -830,7 +831,7 @@
   }
 
   // ---------- Navegación ----------
-  var flowerGallery = null; // se monta la primera vez que se abre «Flores»
+  var catalogView = null; // se monta la primera vez que se abre «Catálogo»
   function show(view) {
     VIEWS.forEach(function (v) {
       document.querySelector('[data-panel="' + v + '"]').hidden = v !== view;
@@ -868,13 +869,19 @@
       return;
     }
     current = null;
-    var view = location.hash.slice(1);
+    var parts = location.hash.slice(1).split("/"), view = parts[0];
+    if (view === "flores") return location.replace("#catalogo"); // dirección de antes
     if (VIEWS.indexOf(view) === -1 || view === "boda") view = "resumen";
     show(view);
     reload(); // refresca totales por si se editó algo en el detalle
-    if (view === "flores") {
-      if (flowerGallery) flowerGallery.reload();
-      else flowerGallery = window.LAmore.flowers.gallery($("flowers"), { onCount: function (n) { $("count-flowers").textContent = n || ""; } });
+    if (view === "catalogo") {
+      var cat = parts[1] === "sillas" ? "silla" : "flor";
+      if (catalogView) { catalogView.show(cat); catalogView.reload(); }
+      else catalogView = window.LAmore.catalog.panel($("catalog"), {
+        tab: cat,
+        onTab: function (k) { history.replaceState(null, "", k === "silla" ? "#catalogo/sillas" : "#catalogo"); },
+        onCount: function (n) { $("count-catalog").textContent = n || ""; }
+      });
     }
     if (view === "nueva") setTimeout(function () { $("n-p1").focus(); }, 0);
   }
@@ -905,9 +912,12 @@
     $("admin-hello").textContent = me.full_name ? me.full_name + " · " + me.email : me.email;
     $("hello-name").textContent = me.full_name ? ", " + me.full_name.split(" ")[0] : "";
     document.querySelector(".admin").hidden = false;
-    // Cuántas flores hay en la galería (si la migración aún no se ha aplicado, sin número).
-    sb.from("flowers").select("id", { count: "exact", head: true }).then(function (r) {
-      if (!r.error) $("count-flowers").textContent = r.count || "";
+    // Cuántas cosas hay en el catálogo (si la migración aún no se ha aplicado, sin número).
+    // (Las sillas, mientras estén «próximamente», no cuentan.)
+    var countQ = sb.from("catalog_items").select("id", { count: "exact", head: true });
+    if (!window.LAmore.seating.CHAIRS_READY) countQ = countQ.neq("category", "silla");
+    countQ.then(function (r) {
+      if (!r.error) $("count-catalog").textContent = r.count || "";
     });
     window.addEventListener("hashchange", route);
     route();

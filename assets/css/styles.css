@@ -627,6 +627,17 @@ html.is-modal-open { overflow: hidden; }
 .budget-dialog__close { position: absolute; top: 14px; right: 14px; z-index: 1; }
 
 /* ---------- Panel admin: galería de flores ---------- */
+/* Catálogo: pestañas por categoría */
+.catalog__tabs { margin-bottom: 18px; }
+.catalog__count { margin-left: 6px; font-size: .75rem; opacity: .65; font-variant-numeric: tabular-nums; }
+.catalog__count:empty { display: none; }
+.catalog__soon-pill { margin-left: 8px; padding: 2px 8px; border-radius: 99px; background: #f3e7d3; color: #8a6a32; font-size: .68rem; font-weight: 600; letter-spacing: .02em; }
+.catalog__soon { max-width: 620px; padding: 32px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); }
+.catalog__soon h2 { margin: 4px 0 8px; }
+.catalog__soon p:last-child { margin: 0; color: var(--muted); }
+.chair-card__style { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding-left: .6em; }
+.chair-card__style select { min-width: 0; padding: 4px 6px; font: inherit; font-size: .82rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.chair-card__style input[type="color"] { width: 34px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
 .flowers { position: relative; }
 .flowers__bar { align-items: flex-end; margin-top: 0; }
 .flowers__bar .field { max-width: 420px; }
@@ -1120,6 +1131,62 @@ html.is-modal-open { overflow: hidden; }
   box-shadow: 0 1px 2px rgba(0, 0, 0, .3), inset 0 0 0 1px #b9a585;
 }
 
+/* Modelos de silla del catálogo (--chair: su color). Sin modelo: la de siempre, la de arriba. */
+.pseat--chiavari .pseat__chair {
+  background: radial-gradient(ellipse at 50% 55%, #fffdfa 0 45%, #ece3d8 75%, #ddd2c5);
+  box-shadow: 0 3px 5px rgba(30, 14, 4, .45), inset 0 0 0 2px var(--chair);
+}
+.pseat--chiavari .pseat__chair::before {
+  background: repeating-linear-gradient(90deg, var(--chair) 0 2px, color-mix(in srgb, var(--chair) 30%, #fff) 2px 5px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .3), inset 0 0 0 1px color-mix(in srgb, var(--chair) 75%, #000);
+}
+.pseat--crossback .pseat__chair {
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 56%, #efe7da 0 50%, transparent 53%),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--chair) 85%, #fff) 0 2px, var(--chair) 2px 5px);
+  box-shadow: 0 3px 5px rgba(30, 14, 4, .45), inset 0 0 0 1px color-mix(in srgb, var(--chair) 70%, #000);
+}
+.pseat--crossback .pseat__chair::before {
+  left: 1px; right: 1px; height: 6px; border-radius: 2px;
+  background: linear-gradient(to top right, transparent 42%, color-mix(in srgb, var(--chair) 55%, #000) 44% 56%, transparent 58%),
+    linear-gradient(to top left, transparent 42%, color-mix(in srgb, var(--chair) 55%, #000) 44% 56%, transparent 58%), var(--chair);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+}
+.pseat--thonet .pseat__chair {
+  border-radius: 50%;
+  background: radial-gradient(circle at 45% 40%, color-mix(in srgb, var(--chair) 55%, #fff), var(--chair) 72%);
+  box-shadow: 0 3px 5px rgba(30, 14, 4, .45), inset 0 0 0 1.5px color-mix(in srgb, var(--chair) 70%, #000);
+}
+.pseat--thonet .pseat__chair::before {
+  left: 3px; right: 3px; top: -5px; height: 8px; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: none; border: 2.5px solid var(--chair); border-bottom: 0; box-shadow: none;
+}
+.pseat--medallon .pseat__chair {
+  border-radius: 7px 7px 9px 9px;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--chair) 70%, #fff) 0 35%, var(--chair) 72%, color-mix(in srgb, var(--chair) 85%, #000));
+  box-shadow: 0 3px 5px rgba(30, 14, 4, .45), inset 0 0 0 1.5px #efe7d8;
+}
+.pseat--medallon .pseat__chair::before {
+  left: 3px; right: 3px; top: -6px; height: 8px; border-radius: 50%;
+  background: var(--chair); box-shadow: 0 0 0 1.5px #efe7d8, 0 1px 2px rgba(0, 0, 0, .3);
+}
+.pseat--ghost .pseat__chair {
+  background: linear-gradient(135deg, rgba(255, 255, 255, .55), transparent 60%), color-mix(in srgb, var(--chair) 45%, transparent);
+  box-shadow: 0 1px 3px rgba(30, 14, 4, .25), inset 0 0 0 1.5px rgba(255, 255, 255, .85);
+}
+.pseat--ghost .pseat__chair::before {
+  background: color-mix(in srgb, var(--chair) 50%, transparent); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9);
+}
+.pseat--plegable .pseat__chair {
+  border-radius: 3px; background: linear-gradient(180deg, color-mix(in srgb, var(--chair) 85%, #fff), var(--chair));
+  box-shadow: 0 2px 3px rgba(30, 14, 4, .4), inset 0 0 0 1px rgba(0, 0, 0, .14);
+}
+.pseat--plegable .pseat__chair::before {
+  height: 5px; border-radius: 2px; background: var(--chair); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16), 0 1px 2px rgba(0, 0, 0, .25);
+}
+/* Muestra de una silla vista desde arriba (botón «Sillas», catálogo, ventanas) */
+.chair-swatch.pseat { position: relative; display: inline-grid; flex: none; width: 18px; height: 18px; margin-top: 4px; transform: none; vertical-align: middle; }
+
 /* Decoración y zonas (se estiran con el tamaño del elemento) */
 .ptable--planta, .ptable--lounge, .ptable--buffet, .ptable--coctel, .ptable--photocall { color: var(--ink); }
 .ptable--planta { border-radius: 50%; background: var(--pic-planta) center / contain no-repeat; filter: drop-shadow(0 5px 5px rgba(20, 8, 2, .35)); }
@@ -1245,6 +1312,8 @@ html.is-modal-open { overflow: hidden; }
 /* Medidas del salón: reglas en los bordes (marca cada metro, número cada 5 m) */
 .plan__room-size { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .plan__room-btn { font-variant-numeric: tabular-nums; }
+.plan__chair-btn { display: inline-flex; align-items: center; gap: 7px; max-width: 220px; }
+.plan__chair-btn .chair-swatch { width: 14px; height: 14px; margin-top: 3px; }
 .plan__rulers { position: absolute; inset: 0; pointer-events: none; z-index: 1; --rl: rgba(255, 255, 255, .55); --gl: calc(1px * var(--inv, 1)); }
 .plan__ruler { position: absolute; left: 0; top: 0; }
 .plan__ruler--x {
@@ -1412,6 +1481,11 @@ html:has(.plan__dialog[open]) { overflow: hidden; }
 .plan__flower-ctl input[type="range"] { width: 100%; accent-color: var(--accent-dark); }
 .plan__flower-ctl .btn:not(:hover) { background: #fff; }
 .plan__flower:disabled:hover { border-color: var(--line); }
+/* Sillas: misma galería, con el modelo debajo del nombre */
+.plan__chairs { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: 240px; }
+.plan__chair small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .62rem; }
+.plan__chair-none { width: 52px; height: 46px; display: grid; place-items: center; border-radius: 8px; background: #f3ece6; }
+.plan__chair-none .chair-swatch { width: 24px; height: 24px; }
 
 /* La mesa en grande, sobre la madera del salón */
 .plan__editor { display: grid; gap: 8px; }
@@ -1651,6 +1725,31 @@ html:has(.plan__dialog[open]) { overflow: hidden; }
 .share-card__cta { margin-top: auto; padding-top: 6px; color: var(--accent-dark); font-weight: 600; font-size: .92rem; }
 .share-page__foot { color: var(--muted); font-size: .85rem; text-align: center; margin: 32px auto 0; max-width: 640px; }
 
+/* ---------- Salón en 3D (seating-3d.js): ventana a pantalla completa ---------- */
+body.plan3d-open { overflow: hidden; }
+.plan3d { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; background: #f1ebe3; color: var(--ink); outline: none; }
+.plan3d--night { background: #0b0e1a; color: #f3ede4; }
+.plan3d__bar { display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; flex-wrap: wrap; padding: 12px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.plan3d--night .plan3d__bar { background: #141829; border-color: #262c45; }
+.plan3d__title { display: flex; align-items: baseline; gap: 12px; }
+.plan3d__title strong { font: 600 1.5rem var(--serif); }
+.plan3d__title span { color: var(--muted); font-size: .88rem; }
+.plan3d--night .plan3d__title span { color: #a9afc6; }
+.plan3d__tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.plan3d__btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.plan3d__btn:disabled { opacity: .45; cursor: default; transform: none; }
+.plan3d--night .plan3d__btn { color: #f0d9dd; border-color: #8e6a73; }
+.plan3d__view { position: relative; flex: 1; min-height: 0; }
+.plan3d__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.plan3d__canvas:active { cursor: grabbing; }
+.plan3d__status { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 20px; text-align: center; color: var(--muted); font-size: 1.05rem; }
+.plan3d__hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); margin: 0; padding: .35em 1em; border-radius: 999px; background: rgba(43, 37, 35, .7); color: #fff; font-size: .8rem; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+@media (max-width: 640px) {
+  .plan3d__bar { padding: 10px 12px; }
+  .plan3d__title span { display: none; }
+}
+@media print { .plan3d { display: none; } }
+
 /* Imprimir solo el plano y el listado por mesas */
 @media print {
   body.printing-plan * { visibility: hidden; }
@@ -1673,6 +1772,7 @@ html:has(.plan__dialog[open]) { overflow: hidden; }
   body.printing-plan .plan__print h4 { margin: 0 0 4px; font-size: 12pt; }
   body.printing-plan .plan__print ol { margin: 0; padding-left: 1.4em; }
   body.printing-plan .plan__print-flowers { margin: 0 0 4px; font-style: italic; }
+  body.printing-plan .plan__print-chairs { column-span: all; margin: 0 0 12px; }
 }
 
 /* ---------- Lista de invitados (pestaña «Invitados» del admin) ---------- */

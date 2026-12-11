@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Great Vibes, Lora, Montserrat y Playfair: tipografías que se pueden elegir en el formulario de confirmación -->
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Great+Vibes&family=Inter:wght@400;500;600&family=Lora:wght@500;600&family=Montserrat:wght@500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=20261219">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=20261223">
   <link rel="stylesheet" href="../assets/css/rsvp.css?v=20261211-preview3">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
 </head>
@@ -44,9 +44,9 @@
 
         <p class="sidebar__heading">Galería</p>
         <ul>
-          <li><a class="sidebar__link" href="#flores" data-view="flores">
+          <li><a class="sidebar__link" href="#catalogo" data-view="catalogo">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.5" r="3.2"/><circle cx="17.3" cy="10.3" r="3.2"/><circle cx="15.3" cy="16.5" r="3.2"/><circle cx="8.7" cy="16.5" r="3.2"/><circle cx="6.7" cy="10.3" r="3.2"/></svg>
-            Flores <span class="sidebar__count" id="count-flowers"></span></a></li>
+            Catálogo <span class="sidebar__count" id="count-catalog"></span></a></li>
         </ul>
 
         <p class="sidebar__heading">Cuentas</p>
@@ -251,16 +251,16 @@
           </section>
         </section>
 
-        <!-- ===== Flores ===== -->
-        <section data-panel="flores" hidden>
+        <!-- ===== Catálogo (flores, sillas…) ===== -->
+        <section data-panel="catalogo" hidden>
           <div class="admin__head">
             <div>
               <p class="section__eyebrow">Galería</p>
-              <h1>Flores</h1>
-              <p>Sube la foto de cada arreglo: se le quita el fondo y queda listo para ponerlo, tal cual, sobre las mesas del plano.</p>
+              <h1>Catálogo</h1>
+              <p>Lo que ofrecéis para vestir las bodas. Sube la foto de cada arreglo: se le quita el fondo y queda listo para elegirlo en el plano de mesas de cada boda.</p>
             </div>
           </div>
-          <div id="flowers"></div>
+          <div id="catalog"></div>
         </section>
 
         <!-- ===== Usuarios ===== -->
@@ -433,12 +433,12 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
   <script src="../assets/js/session.js"></script>
   <script src="../assets/js/wedding-ui.js?v=20261218"></script>
-  <script src="../assets/js/seating-plan.js?v=20261219"></script>
-  <script src="../assets/js/flowers.js?v=20261218"></script>
+  <script src="../assets/js/seating-plan.js?v=20261223"></script>
+  <script src="../assets/js/catalog.js?v=20261223"></script>
   <script src="../assets/js/guests.js"></script>
   <script src="../assets/js/timing.js"></script>
   <script src="../assets/js/rsvp-form.js?v=20261211-preview3"></script>
   <script src="../assets/js/rsvp-admin.js?v=20261211-preview3"></script>
-  <script src="../assets/js/admin.js?v=20261218"></script>
+  <script src="../assets/js/admin.js?v=20261223"></script>
 </body>
 </html>
