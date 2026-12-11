@@ -758,7 +758,22 @@
     // Con el teclado (Intro / espacio sobre el tirador); con el puntero ya lo hace el arrastre.
     rotEl.addEventListener("click", function (e) { if (e.detail === 0) { rotateSel(90); rotEl.focus(); } });
     function canRotate() { return !ro && (!tables.length || "rot" in tables[0]); } // la columna existe (migración aplicada)
+    // La ficha flotante se aparta: va al lado contrario de lo seleccionado para no taparlo
+    // (también mientras se arrastra). Con un margen en el centro para que no baile de lado a lado.
+    var cardLeft = false;
+    function dodgeCard() {
+      var list = selList(), g = selGuest && byId(guests, selGuest);
+      if (g && g.table_id && byId(tables, g.table_id)) list = [byId(tables, g.table_id)];
+      if (list.length) {
+        var bs = list.map(function (o) { return boxOf(o, o.x, o.y); });
+        var cx = (Math.min.apply(null, bs.map(function (b) { return b.fl; })) + Math.max.apply(null, bs.map(function (b) { return b.fr; }))) / 2;
+        if (cx > STAGE_W * .56) cardLeft = true;
+        else if (cx < STAGE_W * .44) cardLeft = false;
+      }
+      room.classList.toggle("card-left", cardLeft);
+    }
     function placeRotate() {
+      dodgeCard();
       var list = selGuest || !canRotate() ? [] : selList();
       if (!list.length) return rotEl.remove();
       var x, y, pad = 10;

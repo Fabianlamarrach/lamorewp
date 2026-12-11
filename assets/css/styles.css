@@ -1104,6 +1104,9 @@ p { margin: 0 0 1em; }
 .plan__hint.is-visible { opacity: 1; transform: translate(-50%, 0); }
 @media (min-width: 900px) {
   .plan__room.has-card .plan__hint { left: calc((100% - 314px) / 2); max-width: calc(100% - 342px); }
+  .plan__room.has-card.card-left .plan__hint { left: calc((100% + 314px) / 2); }
+  /* La ficha se pasa a la izquierda cuando lo seleccionado está a la derecha, para no taparlo */
+  .plan__room.card-left .plan__inspector { right: auto; left: 14px; }
 }
 
 /* Ficha flotante */
