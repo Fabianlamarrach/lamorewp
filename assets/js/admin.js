@@ -6,7 +6,7 @@
      #nueva        alta de una boda (con o sin cuenta de pareja)
      #historial    bodas celebradas y canceladas
      #usuarios     roles y cuentas
-     #boda=<id>    detalle: datos, notas internas, tareas, presupuesto y
+     #boda=<id>    detalle: datos, notas internas, timing, tareas, presupuesto y
                    enlace mágico para compartir el progreso con la pareja
    Los datos de usuario se pintan con textContent, nunca con innerHTML.
    ========================================================== */
@@ -426,7 +426,7 @@
   var notesForm = $("notes-form");
   var current = null; // { id, wedding }
 
-  var DETAIL_TABS = ["datos", "mesas", "tareas", "presupuesto", "invitados"];
+  var DETAIL_TABS = ["datos", "timing", "mesas", "tareas", "presupuesto", "invitados", "formulario"];
   function selectDetailTab(name) {
     DETAIL_TABS.forEach(function (t) {
       $("dtab-" + t).setAttribute("aria-selected", String(t === name));
@@ -439,6 +439,8 @@
       // Lo que se cambie en el plan de mesas (mesa, asistencia…) se ve al volver a la lista, y al revés.
       if (t === "invitados" && current && current.guestList) current.guestList.reload();
       if (t === "mesas" && current && current.plan) current.plan.reload();
+      // Respuestas nuevas del formulario: se ven en su pestaña y en la columna «Formulario» de Invitados.
+      if ((t === "formulario" || t === "invitados") && current && current.rsvp) current.rsvp.reload();
     });
   });
 
@@ -503,9 +505,9 @@
   }
 
   function showDetail(id) {
-    current = { id: id, wedding: null, tasks: null, items: null, guests: null, guestList: null, plan: null };
+    current = { id: id, wedding: null, tasks: null, items: null, guests: null, guestList: null, plan: null, rsvp: null };
     $("d-names").textContent = "Cargando…";
-    ["d-meta", "d-account", "d-stats", "d-form", "d-budget", "d-tasks", "d-plan", "d-guests"].forEach(function (k) { $(k).textContent = ""; });
+    ["d-meta", "d-account", "d-stats", "d-form", "d-budget", "d-tasks", "d-plan", "d-guests", "d-timing", "d-rsvp"].forEach(function (k) { $(k).textContent = ""; });
     $("dtab-invitados").hidden = true;
     $("d-guests-upload").disabled = true;
     $("d-delete").hidden = true;
@@ -542,12 +544,19 @@
       var tasks = ui.tasks($("d-tasks"), w, {
         onChange: function (list) { current.tasks = list; renderDetail(); }
       });
+      var timing = window.LAmore.timing.list($("d-timing"), w);
       // Mesas se nutre de la lista de invitados (solo confirmados): cada cambio en una refresca la otra.
       var plan = current.plan = window.LAmore.seating.plan($("d-plan"), w, {
         admin: true,
         onGuestChange: function () { if (current.guestList) current.guestList.reload(); }
       });
+      // Formulario de confirmación: cada respuesta cambia la asistencia, el menú y las notas del invitado.
+      var rsvp = current.rsvp = window.LAmore.rsvpAdmin.editor($("d-rsvp"), w, {
+        onChange: function () { if (current && current.id === id && current.guestList) current.guestList.refresh(); },
+        onGuestsChanged: function () { guestList.reload(); plan.reload(); }
+      });
       var guestList = current.guestList = window.LAmore.guests.list($("d-guests"), w, {
+        rsvpCell: function (g) { return rsvp.cell(g); },
         onChange: function (list) {
           if (!current || current.id !== id) return;
           current.guests = list;
@@ -573,8 +582,10 @@
           });
           budget.setWedding(current.wedding);
           tasks.setWedding(current.wedding);
+          timing.setWedding(current.wedding);
           plan.setWedding(current.wedding);
           guestList.setWedding(current.wedding);
+          rsvp.setWedding(current.wedding);
           renderDetail();
         }
       });

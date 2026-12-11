@@ -228,7 +228,8 @@
   }
 
   // ---------- Lista de invitados ----------
-  // opts: { onChange(guests), onStart() al elegir un archivo, onImported(count) }
+  // opts: { onChange(guests), onStart() al elegir un archivo, onImported(count),
+  //         rsvpCell(guest) → nodo de la columna «Formulario» (si no se pasa, no hay columna) }
   function guestList(container, wedding, opts) {
     opts = opts || {};
     var guests = [], tables = {}, tableRows = [];
@@ -248,7 +249,8 @@
       el("table", { className: "data-table guest-table" }, [
         el("thead", null, [el("tr", null, [
           el("th", { text: "Invitado" }), el("th", { text: "Tipo" }), el("th", { className: "num", text: "Edad" }), el("th", { text: "De parte de" }), el("th", { text: "Contacto" }),
-          el("th", { text: "Asistencia" }), el("th", { text: "Menú" }), el("th", { text: "Mesa" }), el("th", { text: "Notas" })
+          el("th", { text: "Asistencia" }), el("th", { text: "Menú" }), el("th", { text: "Mesa" }), el("th", { text: "Notas" }),
+          opts.rsvpCell ? el("th", { text: "Formulario" }) : null
         ])]),
         tbody
       ])
@@ -303,7 +305,8 @@
           el("td", null, [rsvpSwitch(g)]),
           el("td", { text: MENUS[g.menu] || g.menu }),
           el("td", { text: t ? t + (g.seat != null ? " · silla " + (g.seat + 1) : "") : g.rsvp === "confirmado" ? "Sin mesa" : "—" }),
-          el("td", { className: "guest-table__notes", text: g.notes || "—" })
+          el("td", { className: "guest-table__notes", text: g.notes || "—" }),
+          opts.rsvpCell ? el("td", null, [opts.rsvpCell(g) || el("small", { text: "Sin formulario" })]) : null
         ]));
       });
       table.hidden = !shown.length;
@@ -516,6 +519,7 @@
       pickFile: pickFile,
       importFile: importFile,
       reload: load,
+      refresh: render, // vuelve a pintar sin pedir datos (p. ej. al llegar respuestas del formulario)
       setWedding: function (w) { wedding = w; render(); }
     };
   }

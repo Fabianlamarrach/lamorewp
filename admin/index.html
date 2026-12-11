@@ -7,8 +7,10 @@
   <meta name="robots" content="noindex">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- Great Vibes, Lora, Montserrat y Playfair: tipografías que se pueden elegir en el formulario de confirmación -->
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Great+Vibes&family=Inter:wght@400;500;600&family=Lora:wght@500;600&family=Montserrat:wght@500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/css/styles.css">
+  <link rel="stylesheet" href="../assets/css/rsvp.css">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
 </head>
 <body data-root="../">
@@ -345,10 +347,12 @@
 
           <div class="tabs" role="tablist" aria-label="Secciones de la boda">
             <button class="tabs__tab" type="button" role="tab" id="dtab-datos" aria-controls="dpanel-datos" aria-selected="true">Datos</button>
+            <button class="tabs__tab" type="button" role="tab" id="dtab-timing" aria-controls="dpanel-timing" aria-selected="false">Timing</button>
             <button class="tabs__tab" type="button" role="tab" id="dtab-mesas" aria-controls="dpanel-mesas" aria-selected="false">Mesas</button>
             <button class="tabs__tab" type="button" role="tab" id="dtab-tareas" aria-controls="dpanel-tareas" aria-selected="false">Tareas</button>
             <button class="tabs__tab" type="button" role="tab" id="dtab-presupuesto" aria-controls="dpanel-presupuesto" aria-selected="false">Presupuesto</button>
             <button class="tabs__tab" type="button" role="tab" id="dtab-invitados" aria-controls="dpanel-invitados" aria-selected="false" hidden>Invitados</button>
+            <button class="tabs__tab" type="button" role="tab" id="dtab-formulario" aria-controls="dpanel-formulario" aria-selected="false">Formulario</button>
           </div>
 
           <div id="dpanel-datos" role="tabpanel" aria-labelledby="dtab-datos">
@@ -372,6 +376,12 @@
             </div>
           </div>
 
+          <section class="panel" id="dpanel-timing" role="tabpanel" aria-labelledby="dtab-timing" hidden>
+            <h2>Timing del día</h2>
+            <p class="panel__note">El minuto a minuto de la boda. Cambia cualquier celda y se guarda al salir de ella (Enter guarda, Esc deshace).</p>
+            <div id="d-timing"></div>
+          </section>
+
           <section class="panel" id="dpanel-mesas" role="tabpanel" aria-labelledby="dtab-mesas" hidden>
             <h2>Plan de mesas</h2>
             <div id="d-plan"></div>
@@ -391,6 +401,11 @@
             <h2>Invitados</h2>
             <div id="d-guests"></div>
           </section>
+
+          <section class="panel" id="dpanel-formulario" role="tabpanel" aria-labelledby="dtab-formulario" hidden>
+            <h2>Formulario de confirmación</h2>
+            <div id="d-rsvp"></div>
+          </section>
         </section>
       </main>
     </div>
@@ -401,6 +416,9 @@
   <script src="../assets/js/wedding-ui.js"></script>
   <script src="../assets/js/seating-plan.js"></script>
   <script src="../assets/js/guests.js"></script>
+  <script src="../assets/js/timing.js"></script>
+  <script src="../assets/js/rsvp-form.js"></script>
+  <script src="../assets/js/rsvp-admin.js"></script>
   <script src="../assets/js/admin.js"></script>
 </body>
 </html>

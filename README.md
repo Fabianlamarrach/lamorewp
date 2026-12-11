@@ -9,6 +9,7 @@ Sitio estático (HTML + CSS + JS, sin build). Usuarios y datos en Supabase (supa
 - `panel.html` — panel de la pareja (rol `pareja`)
 - `admin/index.html` — panel de administración (rol `superadmin`), con menú lateral: Resumen, Bodas en curso, Nueva boda, Historial y Usuarios
 - `compartir.html` — página pública del **enlace mágico** (`compartir.html#<token>`): la pareja ve el progreso de su boda sin iniciar sesión, en solo lectura, con un menú *Resumen · Presupuesto · Mesas* (`#<token>/presupuesto`, `#<token>/mesas` abren directamente esa sección)
+- `confirmar.html` — página pública del **formulario de confirmación** de cada boda (`confirmar.html#<token>`): el invitado dice si viene y responde las preguntas, sin iniciar sesión. Sin cabecera del sitio: el diseño lo elige el superadmin
 - `legal/` — aviso legal, privacidad, cookies, términos
 
 ## Estructura
@@ -18,7 +19,12 @@ Sitio estático (HTML + CSS + JS, sin build). Usuarios y datos en Supabase (supa
 - `assets/js/wedding-ui.js` — formulario de boda, presupuesto por partidas y checklist de tareas, compartidos por los dos paneles
 - `assets/js/seating-plan.js` — plan de mesas interactivo de cada boda, con el salón visto desde arriba y una bandeja de invitados agrupados por familia (pestaña «Mesas» del admin y sección del panel de pareja). Solo salen los invitados confirmados de la lista; los que se añaden desde la bandeja entran confirmados y, si se les quita «Confirmado», salen del plan. Al mover un elemento salen guías de alineación tipo Photoshop (bordes, centros, centro del salón y separaciones iguales; Alt para moverlo libre), hay una retícula opcional y las flechas lo mueven de 1 en 1. Al mover o seleccionar una mesa se ve la distancia en metros a sus vecinas, contando las sillas (escala 1 unidad = 2 cm, salón de 20 x 12,5 m). Las mesas rectangulares pueden llevar silla en la cabecera izquierda, en la derecha o en ambas (con plazas impares, solo una). El superadmin puede además cambiar el tamaño de mesas, pista, barra… con tiradores o desde la ficha
 - `assets/js/guests.js` — lista de invitados de cada boda (admin): botón *Subir invitados* que lee un Excel (.xlsx, .xls), .ods o .csv, reconoce las columnas por su encabezado (las de la plantilla de la pareja: Nombre y Apellido, Lado / Vínculo, Teléfono / WhatsApp, Tipo Invitado, Mesa / Zona; y también Edad, Correo, Grupo/Familia, Asistencia, Menú, Alergias, Notas). «Novia» / «Novio» en el lado = pareja (1) / (2); si la mesa coincide con una del plan, el invitado queda sentado en ella, no repite nombres que ya estén y, al terminar, abre la pestaña *Invitados* con la tabla, búsqueda, totales por asistencia y plantilla CSV descargable. Cada fila tiene un toggle *Confirmado*: encendido, el invitado pasa a «Mesas» (y, si al subirlo pidió una mesa, se le sienta en ella); apagado, queda pendiente y se le quita de su silla. Solo los confirmados se sientan al importar. Los Excel se leen con SheetJS, que solo se descarga al subir uno
+- `assets/js/timing.js` — pestaña *Timing* del detalle de cada boda (admin): el minuto a minuto del día con hora, hasta cuándo, momento, lugar, responsable y notas. Se edita directamente en la tabla (se guarda al salir de la celda; Enter guarda, Esc deshace) y se ordena por hora; lo que cae entre las 00:00 y las 04:59 cuenta como madrugada y va al final. *Generar timing base* crea 17 momentos típicos a partir de la hora de la ceremonia (16:00 si no hay), *Mover horas…* retrasa o adelanta todo N minutos y *Copiar timing* lo deja como texto para WhatsApp o correo. Se adapta al ancho del panel: una línea por momento en pantallas grandes, dos líneas en portátiles y una tarjeta por momento en tablet y móvil
 - `assets/js/share.js` — lógica de `compartir.html`
+- `assets/js/rsvp-form.js` — el formulario de confirmación tal como lo ve el invitado (temas, tipografías, adornos y preguntas); lo usan `confirmar.html` y la vista previa del admin, así que se ven igual
+- `assets/js/rsvp.js` — lógica de `confirmar.html`
+- `assets/js/rsvp-admin.js` — pestaña *Formulario* del detalle de cada boda (admin): editor de textos, diseño y preguntas con vista previa en vivo, enlaces y respuestas; también la columna *Formulario* de la tabla de invitados
+- `assets/css/rsvp.css` — estilos del formulario, de `confirmar.html` y del editor
 - `assets/js/auth.js` — formularios de login y registro
 - `assets/js/panel.js` / `assets/js/admin.js` — lógica de cada panel
 - `assets/img/favicon.svg` — favicon
@@ -33,8 +39,11 @@ Auth y datos en Supabase (proyecto del cliente). El esquema está en `supabase/m
 | `wedding_tasks` | checklist de tareas de cada boda, con fecha límite |
 | `wedding_tables` | plan de mesas: mesas (redonda / rectangular, con plazas) y elementos del salón (pista, barra, música, entrada) con su posición en el plano y su tamaño (`w`, `h`; vacío = automático, solo lo cambia el superadmin) y, en las rectangulares, en qué cabeceras hay silla (`head_side`) y si las sillas de los lados largos van en los dos o todas en uno (`long_side`) |
 | `wedding_guests` | invitados: grupo / familia, lado de la pareja, teléfono, correo, edad, tipo de invitado, asistencia, menú especial, notas y mesa + silla asignadas (teléfono y correo no salen en el enlace mágico) |
+| `wedding_timeline` | timing (minuto a minuto) del día: hora de inicio y fin, momento, lugar, responsable y notas |
 | `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), cuenta bancaria del proveedor (IBAN, a dónde transferir), estimado, real, pagado, fecha de pago |
 | `wedding_share_links` | enlace mágico de cada boda: token aleatorio, qué se comparte (presupuesto, mesas) y cuántas veces lo han abierto. Solo superadmin |
+| `wedding_forms` | formulario de confirmación de cada boda: token del enlace general, abierto / cerrado, fecha límite, textos y diseño (`settings`) y preguntas (`questions`). Lo edita solo el superadmin; la pareja puede verlo |
+| `wedding_rsvp_responses` | respuestas al formulario: invitado de la lista (o ninguno, si respondió con otro nombre), si viene y las respuestas a cada pregunta. Llegan por `submit_rsvp`; el superadmin las borra o las vincula a un invitado |
 | `wedding_notes` | notas internas del equipo sobre cada boda (la pareja no las ve) |
 | `wedding_overview` (vista) | cada boda con sus totales de presupuesto, para el panel admin |
 
@@ -46,6 +55,13 @@ Permisos (RLS en la base de datos, no en el navegador):
 El registro público siempre crea una cuenta **pareja** (con su boda).
 
 **Compartir el progreso (enlace mágico)**: en el detalle de una boda, *Compartir progreso* genera un enlace `compartir.html#<token>` para enviar a la pareja (copiar, WhatsApp o correo). Muestra los datos de la celebración y, si se marca, el presupuesto por proveedor (contratado o no, abonado, saldos pendientes y la cuenta bancaria a la que transferir cada uno) y el plan de mesas. Lo lee la función `get_shared_wedding(token)`, que nunca devuelve correos, teléfonos, notas internas ni notas de invitados. *Generar uno nuevo* invalida el anterior; *Desactivar enlace* lo borra. Las visitas del equipo no cuentan en el contador.
+
+**Formulario de confirmación (RSVP)**: en la pestaña *Formulario* del detalle de una boda, el superadmin crea el formulario (sale con 4 preguntas de ejemplo) y decide:
+- **Textos**: título, bienvenida, gracias (si viene / si no), si se muestran fecha y lugar, fecha límite (después se cierra solo, hora de Colombia) y el mensaje para enviar el enlace (`{nombre}`, `{pareja}`, `{fecha}`, `{enlace}`).
+- **Diseño**: tema (Clásico, Botánico, Dorado, Playa, Moderno, Noche), color de acento, tipografía de los títulos, adorno e imagen de portada (enlace `https://`).
+- **Preguntas**: la de asistencia va siempre; además, respuesta corta, párrafo, una opción, varias opciones, sí / no, número y dos especiales que se guardan en la ficha del invitado: **Menú** (rellena su menú) y **Alergias** (añade «Alergias: …» a sus notas). Cada una puede ser obligatoria y / o solo para quien asiste.
+
+Hay dos enlaces. El **personal** de cada invitado (`confirmar.html#<rsvp_token>`, botones *WhatsApp* y *Copiar enlace* en *Invitados* y en *Respuestas*, o todos en CSV) ya sabe quién responde. El **general** (`confirmar.html#<token>`, para grupos) pide el nombre y, si coincide con un único invitado de la lista (sin importar tildes ni mayúsculas), la respuesta es suya; si no, queda «fuera de la lista» con un botón *Añadir a la lista*. Al responder, el invitado queda **Confirmado** o **No viene** (y, si no viene, se le quita la silla en *Mesas*). Las respuestas se validan en la base de datos contra las preguntas (`submit_rsvp`), se ven en *Respuestas* y se descargan en CSV. *Nuevo enlace* cambia el general sin tocar los personales; con el interruptor se cierra el formulario.
 
 **Bodas creadas por el equipo**: en *Nueva boda* el superadmin da de alta la boda con un correo de contacto (y, si quiere, partidas de presupuesto base y un checklist de 16 tareas con fechas calculadas). Cuando la pareja se registra con ese correo y lo **confirma**, la boda se vincula a su cuenta en lugar de crearse otra vacía. Para nombrar superadmin a alguien, que se registre en el sitio y después:
 

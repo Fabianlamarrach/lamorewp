@@ -9,6 +9,10 @@
    - Invitados: se arrastran a una mesa o a una silla concreta
      (en móvil: tocar invitado y después mesa o silla).
    - Al tocar una mesa o un invitado se abre su ficha flotante.
+   - «Editar mesa y sillas» (o doble clic en la mesa): ventana con la mesa en
+     grande para cambiar nombre, plazas y reparto, mover cada silla alrededor
+     de la mesa (wedding_tables.seat_layout) y cambiar a los invitados de silla.
+     Se guarda todo junto al pulsar «Guardar».
    - Solo salen los invitados confirmados (toggle «Confirmado» de la
      lista de invitados); los que se añaden aquí entran confirmados.
    - opts.readOnly + opts.data ({ tables, guests }): solo mirar (sin
@@ -61,22 +65,54 @@
     if (hs === "derecha") return { l: false, r: true, n: 1 };
     return { l: false, r: false, n: 0 };
   }
-  // Sillas en los lados largos (el resto van en las cabeceras).
-  function sideSeats(t) { return t.seats - heads(t).n; }
   // Lados largos de una mesa rectangular: repartidas en los dos o todas en uno
   // (p. ej. la mesa de los novios, todos mirando al salón).
   var LONG = {
     ambos: "Repartidas en los dos lados", arriba: "Todas en el lado de arriba", abajo: "Todas en el lado de abajo"
   };
-  // Sillas en el lado de arriba y en el de abajo.
+  // Sillas en el lado de arriba y en el de abajo (reparto automático; el resto van en las cabeceras).
   function rows(t) {
-    var side = sideSeats(t), ls = t.kind === "rectangular" ? t.long_side || "ambos" : "ambos";
+    var side = t.seats - heads(t).n, ls = t.kind === "rectangular" ? t.long_side || "ambos" : "ambos";
     if (ls === "arriba") return { top: side, bottom: 0 };
     if (ls === "abajo") return { top: 0, bottom: side };
     return { top: Math.ceil(side / 2), bottom: Math.floor(side / 2) };
   }
-  // Sillas en el lado más largo (marca el ancho de la mesa).
-  function perRow(t) { var r = rows(t); return Math.max(2, r.top, r.bottom); }
+
+  // ---------- Dónde va cada silla ----------
+  // Una entrada por silla: lado s y posición f (0..1) a lo largo de ese lado.
+  //   redonda: s = "o", f = fracción de la vuelta (0 = arriba, en el sentido de las agujas del reloj)
+  //   rectangular: s = "t" | "b" | "l" | "r" (arriba, abajo, izquierda, derecha), f = de izquierda a derecha / de arriba abajo
+  // t.seat_layout = sillas colocadas a mano en la ventana de la mesa; si no, repartidas por igual.
+  var SIDES = { redonda: "o", rectangular: "tblr" };
+  function autoLayout(t) {
+    var out = [], i;
+    if (t.kind === "redonda") { for (i = 0; i < t.seats; i++) out.push({ s: "o", f: i / t.seats }); return out; }
+    if (t.kind !== "rectangular") return out;
+    // Primero las de arriba, luego las de abajo y al final las cabeceras (primero la izquierda).
+    var r = rows(t), hd = heads(t);
+    for (i = 0; i < r.top; i++) out.push({ s: "t", f: (i + .5) / r.top });
+    for (i = 0; i < r.bottom; i++) out.push({ s: "b", f: (i + .5) / r.bottom });
+    if (hd.l) out.push({ s: "l", f: .5 });
+    if (hd.r) out.push({ s: "r", f: .5 });
+    return out;
+  }
+  function customLayout(t) {
+    var L = t.seat_layout, sides = SIDES[t.kind];
+    return !!sides && Array.isArray(L) && L.length === t.seats && L.every(function (p) {
+      return p && typeof p.s === "string" && p.s.length === 1 && sides.indexOf(p.s) !== -1 &&
+        typeof p.f === "number" && p.f >= 0 && p.f <= 1;
+    });
+  }
+  function layout(t) { return customLayout(t) ? t.seat_layout : autoLayout(t); }
+  // Cuántas sillas hay en cada lado.
+  function sideCount(t) {
+    var c = { o: 0, t: 0, b: 0, l: 0, r: 0 };
+    layout(t).forEach(function (p) { c[p.s]++; });
+    return c;
+  }
+  // Sillas en el lado largo con más sillas (marca el largo de la mesa) y en la cabecera con más (marca el fondo).
+  function perRow(t) { var c = sideCount(t); return Math.max(2, c.t, c.b); }
+  function perHead(t) { var c = sideCount(t); return Math.max(c.l, c.r); }
 
   // Tamaño mínimo / máximo de cada elemento (para que quepan sillas y platos).
   function limits(t) {
@@ -84,7 +120,7 @@
       var m = Math.min(64 + t.seats * 4, Math.max(56, Math.ceil(t.seats * 16 / Math.PI + 24)));
       return { minW: m, maxW: 320, minH: m, maxH: 320 };
     }
-    if (t.kind === "rectangular") return { minW: perRow(t) * 26 + 16, maxW: 640, minH: 36, maxH: 200 };
+    if (t.kind === "rectangular") return { minW: perRow(t) * 26 + 16, maxW: 640, minH: Math.max(36, perHead(t) * 26 + 10), maxH: 200 };
     return { minW: 40, maxW: 900, minH: 20, maxH: 560 };
   }
 
@@ -93,35 +129,52 @@
     var L = limits(t);
     if (t.kind === "redonda") { var d = t.w ? lim(t.w, L.minW, L.maxW) : 64 + t.seats * 4; return { w: d, h: d }; }
     var auto = t.kind === "rectangular"
-      ? { w: perRow(t) * 34 + 16, h: 54 }
+      ? { w: perRow(t) * 34 + 16, h: Math.max(54, perHead(t) * 34 + 16) }
       : { w: KINDS[t.kind].w, h: KINDS[t.kind].h };
     return { w: t.w ? lim(t.w, L.minW, L.maxW) : auto.w, h: t.h ? lim(t.h, L.minH, L.maxH) : auto.h };
   }
 
-  // Posición de la silla i respecto al centro de la mesa (y giro para mirar a la mesa).
-  function seatPos(t, i) {
-    var s = size(t);
-    if (t.kind === "redonda") {
-      var a = (i / t.seats) * Math.PI * 2 - Math.PI / 2, r = s.w / 2 + 15;
+  // Margen en las esquinas de la mesa rectangular (las sillas no se salen del tablero).
+  function edge(s) { return { x: 8, y: Math.min(8, s.h / 4) }; }
+  // Silla en la posición p ({ s, f }) respecto al centro de una mesa de tamaño s, girada mirando a la mesa.
+  function chairAt(s, p) {
+    if (p.s === "o") {
+      var a = p.f * Math.PI * 2 - Math.PI / 2, r = s.w / 2 + 15;
       return { x: Math.cos(a) * r, y: Math.sin(a) * r, rot: a * 180 / Math.PI + 90 };
     }
-    var hd = heads(t), side = t.seats - hd.n;
-    // Cabeceras: las últimas plazas (primero la izquierda), mirando a la mesa.
-    if (i >= side) return hd.l && i === side ? { x: -s.w / 2 - 15, y: 0, rot: -90 } : { x: s.w / 2 + 15, y: 0, rot: 90 };
-    // Lados largos: primero las de arriba, luego las de abajo.
-    var r = rows(t), top = i < r.top, j = top ? i : i - r.top, step = (s.w - 16) / (top ? r.top : r.bottom);
-    return { x: -s.w / 2 + 8 + step * (j + .5), y: top ? -s.h / 2 - 15 : s.h / 2 + 15, rot: top ? 0 : 180 };
+    var m = edge(s);
+    if (p.s === "t" || p.s === "b") {
+      var x = -s.w / 2 + m.x + (s.w - 2 * m.x) * p.f;
+      return p.s === "t" ? { x: x, y: -s.h / 2 - 15, rot: 0 } : { x: x, y: s.h / 2 + 15, rot: 180 };
+    }
+    var y = -s.h / 2 + m.y + (s.h - 2 * m.y) * p.f;
+    return p.s === "l" ? { x: -s.w / 2 - 15, y: y, rot: -90 } : { x: s.w / 2 + 15, y: y, rot: 90 };
   }
+  // Lo contrario: el sitio junto a la mesa más cercano al punto x, y (respecto al centro).
+  // step: tamaño del salto (0 = libre).
+  function spotAt(t, s, x, y, step) {
+    var snap = function (f) { return step ? Math.round(f / step) * step : f; };
+    if (t.kind === "redonda") {
+      var f = (Math.atan2(y, x) + Math.PI / 2) / (Math.PI * 2);
+      return { s: "o", f: Math.round(((snap(f) % 1) + 1) % 1 * 1e4) / 1e4 };
+    }
+    var m = edge(s), dx = Math.abs(x) - s.w / 2, dy = Math.abs(y) - s.h / 2;
+    var side = dy >= dx ? (y < 0 ? "t" : "b") : (x < 0 ? "l" : "r");
+    var g = side === "t" || side === "b" ? (x + s.w / 2 - m.x) / (s.w - 2 * m.x) : (y + s.h / 2 - m.y) / (s.h - 2 * m.y);
+    return { s: side, f: Math.round(lim(snap(lim(g, 0, 1)), 0, 1) * 1e4) / 1e4 };
+  }
+
+  // Posición de la silla i respecto al centro de la mesa (y giro para mirar a la mesa).
+  function seatPos(t, i) { return chairAt(size(t), layout(t)[i]); }
   // Plato (cubierto) de la silla i, sobre el mantel.
   function platePos(t, i) {
-    var s = size(t);
-    if (t.kind === "redonda") {
-      var a = (i / t.seats) * Math.PI * 2 - Math.PI / 2, r = s.w / 2 - 12;
+    var s = size(t), p = layout(t)[i], c = chairAt(s, p);
+    if (p.s === "o") {
+      var a = p.f * Math.PI * 2 - Math.PI / 2, r = s.w / 2 - 12;
       return { x: Math.cos(a) * r, y: Math.sin(a) * r };
     }
-    var p = seatPos(t, i);
-    if (i >= sideSeats(t)) return { x: p.x < 0 ? -s.w / 2 + 12 : s.w / 2 - 12, y: 0 };
-    return { x: p.x, y: p.y < 0 ? -s.h / 2 + 12 : s.h / 2 - 12 };
+    if (p.s === "t" || p.s === "b") return { x: c.x, y: p.s === "t" ? -s.h / 2 + 12 : s.h / 2 - 12 };
+    return { x: p.s === "l" ? -s.w / 2 + 12 : s.w / 2 - 12, y: c.y };
   }
 
   // Espacio que ocupa cada elemento con sus sillas: distancia del centro a cada lado.
@@ -131,8 +184,8 @@
     var s = size(t), w = s.w / 2, h = s.h / 2;
     if (t.kind === "redonda") return { l: w + CHAIR, r: w + CHAIR, t: h + CHAIR, b: h + CHAIR };
     if (t.kind === "rectangular") {
-      var hd = heads(t), r = rows(t);
-      return { l: w + (hd.l ? CHAIR : 0), r: w + (hd.r ? CHAIR : 0), t: h + (r.top ? CHAIR : 0), b: h + (r.bottom ? CHAIR : 0) };
+      var c = sideCount(t);
+      return { l: w + (c.l ? CHAIR : 0), r: w + (c.r ? CHAIR : 0), t: h + (c.t ? CHAIR : 0), b: h + (c.b ? CHAIR : 0) };
     }
     return { l: w, r: w, t: h, b: h };
   }
@@ -377,6 +430,7 @@
     var legend = el("p", { className: "plan__legend" }, [
       ro ? "Toca una mesa o a un invitado para ver los detalles y la distancia a las mesas de alrededor. Letras junto a la silla: "
         : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). " +
+          "Doble clic en una mesa (o «Editar mesa y sillas» en su ficha) para cambiarla, mover sus sillas y cambiar a los invitados de silla. " +
           "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre) y se ve la distancia en metros a los vecinos, contando las sillas; con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
           (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción). " : "") +
           "Letras junto a la silla: ",
@@ -520,6 +574,39 @@
       groupNames().forEach(function (n) { groupList.appendChild(el("option", { value: n })); });
     }
 
+    // Sillas (debajo del mantel) con el invitado sentado encima, mantel, platos y número.
+    // who(i): invitado de la silla i. picked(g, i): silla resaltada. editor: en la ventana de la mesa.
+    function drawTable(node, t, who, picked, editor) {
+      var s = size(t), i, p;
+      for (i = 0; i < t.seats; i++) {
+        p = seatPos(t, i);
+        var g = who(i), gr = g && groupOf(g), m = g && (MENUS[g.menu] || MENUS.normal);
+        var seat = el("div", {
+          className: "pseat" + (g ? " is-taken" + (g.menu !== "normal" ? " has-menu" : "") : "") + (picked(g, i) ? " is-selected" : ""),
+          "data-seat": i,
+          title: (editor ? "Silla " + (i + 1) + (g ? ": " : " libre") : "") + (g ? g.name + (m[1] ? " · " + m[0] : "") : editor ? "" : "Silla " + (i + 1) + " libre")
+        }, [
+          el("span", { className: "pseat__chair", "aria-hidden": "true" }),
+          g ? el("span", { className: "pseat__av" }, [initials(g.name), m[1] ? el("span", { className: "pseat__menu", text: m[1] }) : null]) : null
+        ]);
+        if (g) { seat.setAttribute("data-guest", g.id); seat.draggable = !ro && !editor; seat.style.setProperty("--c", gr.color); }
+        seat.style.left = s.w / 2 + p.x + "px";
+        seat.style.top = s.h / 2 + p.y + "px";
+        seat.style.setProperty("--r", p.rot + "deg");
+        node.appendChild(seat);
+      }
+      node.appendChild(el("div", { className: "ptable__cloth", "aria-hidden": "true" }));
+      for (i = 0; i < t.seats; i++) {
+        p = platePos(t, i);
+        var plate = el("span", { className: "pplate" + (who(i) ? " is-set" : ""), "aria-hidden": "true" });
+        plate.style.left = s.w / 2 + p.x + "px";
+        plate.style.top = s.h / 2 + p.y + "px";
+        node.appendChild(plate);
+      }
+      var b = badgeText(t);
+      node.appendChild(el("div", { className: "ptable__badge" + (b.num ? "" : " ptable__badge--name") }, [el("span", { text: b.text })]));
+    }
+
     function tableNode(t) {
       var s = size(t), seated = seatedAt(t.id), full = isTable(t) && seated.length >= t.seats;
       var node = el("div", {
@@ -534,34 +621,7 @@
       node.style.height = s.h + "px";
 
       if (isTable(t)) {
-        var i, p;
-        // Sillas (debajo del mantel) con el invitado sentado encima.
-        for (i = 0; i < t.seats; i++) {
-          p = seatPos(t, i);
-          var g = guestAt(t.id, i), gr = g && groupOf(g), m = g && (MENUS[g.menu] || MENUS.normal);
-          var seat = el("div", {
-            className: "pseat" + (g ? " is-taken" + (g.menu !== "normal" ? " has-menu" : "") + (selGuest === g.id ? " is-selected" : "") : ""),
-            "data-seat": i, title: g ? g.name + (m[1] ? " · " + m[0] : "") : "Silla " + (i + 1) + " libre"
-          }, [
-            el("span", { className: "pseat__chair", "aria-hidden": "true" }),
-            g ? el("span", { className: "pseat__av" }, [initials(g.name), m[1] ? el("span", { className: "pseat__menu", text: m[1] }) : null]) : null
-          ]);
-          if (g) { seat.setAttribute("data-guest", g.id); seat.draggable = !ro; seat.style.setProperty("--c", gr.color); }
-          seat.style.left = s.w / 2 + p.x + "px";
-          seat.style.top = s.h / 2 + p.y + "px";
-          seat.style.setProperty("--r", p.rot + "deg");
-          node.appendChild(seat);
-        }
-        node.appendChild(el("div", { className: "ptable__cloth", "aria-hidden": "true" }));
-        for (i = 0; i < t.seats; i++) {
-          p = platePos(t, i);
-          var plate = el("span", { className: "pplate" + (guestAt(t.id, i) ? " is-set" : ""), "aria-hidden": "true" });
-          plate.style.left = s.w / 2 + p.x + "px";
-          plate.style.top = s.h / 2 + p.y + "px";
-          node.appendChild(plate);
-        }
-        var b = badgeText(t);
-        node.appendChild(el("div", { className: "ptable__badge" + (b.num ? "" : " ptable__badge--name") }, [el("span", { text: b.text })]));
+        drawTable(node, t, function (i) { return guestAt(t.id, i); }, function (g) { return !!g && selGuest === g.id; });
         node.appendChild(el("div", { className: "ptable__label" }, [
           el("strong", { text: tableName(t) }), el("span", { text: seated.length + "/" + t.seats })
         ]));
@@ -751,78 +811,16 @@
       }
 
       if (t) {
-        var tname = el("input", { type: "text", maxlength: 60, value: t.name, placeholder: KINDS[t.kind].label });
-        var seats = isTable(t) ? el("input", { type: "number", min: 2, max: 30, step: 1, value: t.seats }) : null;
-        var seated = seatedAt(t.id).sort(function (a, b) { return a.seat - b.seat; });
-        var sz = size(t), L = limits(t), round = t.kind === "redonda";
-        // Las medidas se muestran en centímetros (1 unidad del plano = CM cm).
-        var wIn = admin ? el("input", { type: "number", min: L.minW * CM, max: L.maxW * CM, step: CM, value: Math.round(sz.w) * CM }) : null;
-        var hIn = admin && !round ? el("input", { type: "number", min: L.minH * CM, max: L.maxH * CM, step: CM, value: Math.round(sz.h) * CM }) : null;
-        var headSel = t.kind === "rectangular" ? select(HEADS, t.head_side || "ninguna") : null;
-        var longSel = t.kind === "rectangular" ? select(LONG, t.long_side || "ambos") : null;
-        var headNote = el("p", { className: "plan__card-sub" });
-        // Aviso: con «ambas» y plazas impares queda una sola cabecera.
-        var noteHeads = function () {
-          var n = Number(seats.value);
-          headNote.textContent = headSel.value === "ambas" && n % 2
-            ? "Con " + n + " plazas (impar) solo cabe una cabecera, la izquierda, para que los lados queden iguales. Elige «derecha» si la quieres al otro lado."
-            : headSel.value !== "ninguna" && n < 3 ? "Con cabeceras hacen falta al menos 3 plazas." : "";
-          headNote.hidden = !headNote.textContent;
-        };
-        if (headSel) { noteHeads(); headSel.addEventListener("change", noteHeads); seats.addEventListener("input", noteHeads); }
-        var sizeBox = admin ? el("div", { className: "plan__size" }, [
-          el("div", { className: "plan__card-row" + (hIn ? "" : " plan__card-row--one") }, [
-            field(round ? "Diámetro (cm)" : "Ancho (cm)", wIn), hIn ? field("Fondo (cm)", hIn) : null
-          ]),
-          el("p", { className: "plan__card-sub" }, [
-            "También puedes tirar de los bordes en el plano. ",
-            t.w || t.h ? el("button", { type: "button", className: "plan__link", "data-autosize": t.id, text: "Tamaño automático" }) : null
-          ])
-        ]) : null;
-        inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(tableName(t),
-          KINDS[t.kind].label + (isTable(t) ? " · " + seated.length + " de " + t.seats + " plazas" : "")).concat([
-          el("div", { className: "plan__card-row" + (seats ? " plan__card-row--table" : " plan__card-row--one") }, [field("Nombre", tname), seats ? field("Plazas", seats) : null]),
-          longSel ? field("Sillas en los lados largos", longSel) : null,
-          headSel ? field("Cabeceras", headSel) : null,
-          headSel ? headNote : null,
-          sizeBox,
+        var n = seatedAt(t.id).length;
+        inspector.appendChild(el("div", { className: "plan__card" }, cardHead(tableName(t),
+          KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" + (customLayout(t) ? " · sillas colocadas a mano" : "") : "")).concat([
           seatedList(t, true),
           el("div", { className: "plan__card-actions" }, [
-            el("button", { type: "submit", className: "btn btn--sm", text: "Guardar" }),
+            el("button", { type: "button", className: "btn btn--sm", "data-edit": t.id, text: isTable(t) ? "Editar mesa y sillas" : "Editar" }),
             el("button", { type: "button", className: "btn btn--sm btn--danger", "data-deltable": t.id, text: "Eliminar" })
-          ])
+          ]),
+          el("p", { className: "plan__card-sub", text: "También con doble clic sobre " + (isTable(t) ? "la mesa." : "el elemento.") })
         ])));
-        inspector.lastChild.addEventListener("submit", function (e) {
-          e.preventDefault();
-          var patch = { name: tname.value.trim() };
-          if (seats) {
-            var n = Number(seats.value);
-            if (!Number.isInteger(n) || n < 2 || n > 30) { toast("Entre 2 y 30 plazas.", true); return seats.focus(); }
-            patch.seats = n;
-            var out = seated.filter(function (x) { return x.seat >= n; });
-            if (out.length && !confirm(out.length + " invitado(s) se quedarán sin silla. ¿Continuar?")) return;
-            if (out.length) {
-              out.forEach(function (x) { x.table_id = null; x.seat = null; });
-              sb.from("wedding_guests").update({ table_id: null, seat: null }).eq("table_id", t.id).gte("seat", n)
-                .then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
-            }
-          }
-          if (headSel) {
-            if (headSel.value !== "ninguna" && patch.seats < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return seats.focus(); }
-            patch.head_side = headSel.value;
-            patch.long_side = longSel.value;
-          }
-          if (wIn) {
-            var nw = Math.round(Number(wIn.value) / CM), nh = hIn ? Math.round(Number(hIn.value) / CM) : 0;
-            if (!nw || (hIn && !nh)) { toast("Indica un tamaño.", true); return wIn.focus(); }
-            var L2 = limits(Object.assign({}, t, patch));
-            if (nw !== Math.round(sz.w)) patch.w = lim(nw, L2.minW, L2.maxW);
-            if (hIn && nh !== Math.round(sz.h)) patch.h = lim(nh, L2.minH, L2.maxH);
-          }
-          var c = clamp(Object.assign({}, t, patch), t.x, t.y);
-          if (c.x !== t.x || c.y !== t.y) { patch.x = c.x; patch.y = c.y; }
-          update("wedding_tables", t, patch, "Mesa guardada.");
-        });
       }
     }
 
@@ -983,12 +981,7 @@
       if (e.target.closest("[data-close]")) { selGuest = null; selTable = null; return render(); }
       if ((b = e.target.closest("[data-unseat]"))) return unseat(b.getAttribute("data-unseat"));
       if ((b = e.target.closest("[data-pick]"))) { selGuest = b.getAttribute("data-pick"); selTable = null; return render(); }
-      if ((b = e.target.closest("[data-autosize]"))) {
-        var at = byId(tables, b.getAttribute("data-autosize"));
-        if (!at) return;
-        var ac = clamp(Object.assign({}, at, { w: null, h: null }), at.x, at.y);
-        return update("wedding_tables", at, { w: null, h: null, x: ac.x, y: ac.y }, "Tamaño automático.");
-      }
+      if ((b = e.target.closest("[data-edit]"))) return openEditor(b.getAttribute("data-edit"));
       if ((b = e.target.closest("[data-delguest]"))) {
         var g = byId(guests, b.getAttribute("data-delguest"));
         if (!g || !confirm("¿Eliminar a " + g.name + " de la lista de invitados?")) return;
@@ -997,17 +990,451 @@
         render();
         sb.from("wedding_guests").delete().eq("id", g.id).then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
       }
-      if ((b = e.target.closest("[data-deltable]"))) {
-        var t = byId(tables, b.getAttribute("data-deltable"));
-        var n = t ? seatedAt(t.id).length : 0;
-        if (!t || !confirm("¿Eliminar «" + tableName(t) + "»?" + (n ? " Sus " + n + " invitados volverán a la lista." : ""))) return;
-        tables = tables.filter(function (x) { return x !== t; });
-        guests.forEach(function (x) { if (x.table_id === t.id) { x.table_id = null; x.seat = null; } });
-        selTable = null;
-        render();
-        sb.from("wedding_tables").delete().eq("id", t.id).then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
-      }
+      if ((b = e.target.closest("[data-deltable]"))) deleteTable(byId(tables, b.getAttribute("data-deltable")));
     });
+
+    function deleteTable(t) {
+      var n = t ? seatedAt(t.id).length : 0;
+      if (!t || !confirm("¿Eliminar «" + tableName(t) + "»?" + (n ? " Sus " + n + " invitados volverán a la lista." : ""))) return false;
+      tables = tables.filter(function (x) { return x !== t; });
+      guests.forEach(function (x) { if (x.table_id === t.id) { x.table_id = null; x.seat = null; } });
+      selTable = null;
+      render();
+      sb.from("wedding_tables").delete().eq("id", t.id).then(function (r) { if (r.error) fail(r.error); else guestsChanged(); });
+      return true;
+    }
+
+    // ---------- Ventana «Editar mesa y sillas» ----------
+    // Todo se prueba sobre un borrador (ed.d, ed.occ) y solo se guarda al pulsar «Guardar».
+    //   ed.d: copia de la mesa con seat_layout siempre relleno.
+    //   ed.occ: id del invitado de cada silla (puede ser más largo que las plazas si se han quitado).
+    //   ed.picked: silla tocada (al tocar otra, se cambian los invitados de sitio).
+    var dlg = ro ? null : el("dialog", { className: "plan__dialog", "aria-label": "Editar mesa" });
+    if (dlg) root.appendChild(dlg);
+    var ed = null;
+    var SEAT_STEP = { redonda: 1 / 72, rectangular: 1 / 24 }; // saltos al mover una silla (5° en la redonda); Alt: libre
+
+    function sameAsAuto(d) {
+      var a = autoLayout(d), L = d.seat_layout;
+      return L.length === a.length && L.every(function (p, i) { return p.s === a[i].s && Math.abs(p.f - a[i].f) < 1e-3; });
+    }
+    // Invitado de cada silla y los que se quedan sin silla (si se han quitado plazas).
+    function occView() {
+      var n = ed.d.seats, seats = ed.occ.slice(0, n), out = [];
+      while (seats.length < n) seats.push(null);
+      ed.occ.slice(n).forEach(function (id) {
+        if (!id) return;
+        var k = seats.indexOf(null);
+        if (k === -1) out.push(id); else seats[k] = id;
+      });
+      return { seats: seats, out: out };
+    }
+    function setOcc(v) { ed.occ = v.seats.concat(v.out); }
+    function swapSeats(i, j) {
+      var v = occView(), x = v.seats[i];
+      v.seats[i] = v.seats[j];
+      v.seats[j] = x;
+      setOcc(v);
+    }
+    function relayout() { ed.d.seat_layout = autoLayout(ed.d); }
+
+    function openEditor(id) {
+      var t = byId(tables, id);
+      if (!dlg || !t) return;
+      var d = Object.assign({}, t);
+      var occ = [];
+      if (isTable(t)) {
+        d.seat_layout = layout(t).map(function (p) { return { s: p.s, f: p.f }; });
+        for (var i = 0; i < t.seats; i++) { var g = guestAt(t.id, i); occ.push(g ? g.id : null); }
+      }
+      ed = { t: t, d: d, occ: occ, picked: null, drag: null };
+      buildEditor();
+      dlg.showModal();
+      renderEditor();
+    }
+    function closeEditor() {
+      if (!ed) return;
+      ed = null;
+      if (editorRO) editorRO.disconnect();
+      if (dlg.open) dlg.close();
+      dlg.textContent = "";
+    }
+
+    function buildEditor() {
+      var t = ed.t, d = ed.d, table = isTable(t), round = t.kind === "redonda";
+      var f = ed.f = {};
+      dlg.textContent = "";
+      dlg.className = "plan__dialog" + (table ? "" : " plan__dialog--small");
+
+      f.title = el("h3", { id: "plan-dlg-title-" + t.id });
+      f.sub = el("p", { className: "plan__card-sub" });
+      dlg.setAttribute("aria-labelledby", f.title.id);
+      f.name = el("input", { type: "text", maxlength: 60, value: d.name, placeholder: KINDS[t.kind].label });
+      f.seats = table ? el("input", { type: "number", min: 2, max: 30, step: 1, value: d.seats }) : null;
+      f.long = t.kind === "rectangular" ? select(LONG, d.long_side || "ambos") : null;
+      f.head = t.kind === "rectangular" ? select(HEADS, d.head_side || "ninguna") : null;
+      f.headNote = el("p", { className: "plan__card-sub" });
+      var L = limits(d), sz = size(d);
+      // Las medidas se muestran en centímetros (1 unidad del plano = CM cm). Solo el superadmin.
+      f.w = admin ? el("input", { type: "number", min: L.minW * CM, max: L.maxW * CM, step: CM, value: Math.round(sz.w) * CM }) : null;
+      f.h = admin && !round ? el("input", { type: "number", min: L.minH * CM, max: L.maxH * CM, step: CM, value: Math.round(sz.h) * CM }) : null;
+      f.autosize = admin ? el("button", { type: "button", className: "plan__link", text: "Tamaño automático" }) : null;
+      f.reset = table ? el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Repartirlas por igual" }) : null;
+      f.list = el("div", { className: "plan__dlg-seated" });
+      f.add = table ? el("select", { "aria-label": "Sentar a un invitado en esta mesa" }) : null;
+      f.out = el("p", { className: "plan__dlg-warn", role: "status" });
+
+      if (table) {
+        f.floor = el("div", { className: "plan__editor-floor" });
+        f.stage = el("div", { className: "plan__editor-stage" });
+        f.floor.appendChild(f.stage);
+      }
+
+      var form = el("form", { className: "plan__dlg", novalidate: true }, [
+        el("div", { className: "plan__dlg-head" }, [
+          el("div", null, [f.title, f.sub]),
+          el("button", { type: "button", className: "plan__close", "data-dlg-close": "1", "aria-label": "Cerrar sin guardar", text: "×" })
+        ]),
+        el("div", { className: "plan__dlg-body" }, [
+          table ? el("div", { className: "plan__editor" }, [
+            f.floor,
+            el("p", { className: "plan__card-sub plan__editor-help", text:
+              "Arrastra una silla para moverla alrededor de la mesa (Alt: sin saltos). Suéltala sobre otra silla, o toca una y luego otra, para cambiar a los invitados de sitio." }),
+            el("div", { className: "plan__editor-tools" }, [f.reset])
+          ]) : null,
+          el("div", { className: "plan__dlg-fields" }, [
+            el("div", { className: "plan__card-row" + (f.seats ? " plan__card-row--table" : " plan__card-row--one") }, [
+              field("Nombre", f.name), f.seats ? field("Plazas", f.seats) : null
+            ]),
+            f.long ? el("fieldset", { className: "plan__dlg-set" }, [
+              el("legend", { text: "Organización de las sillas" }),
+              field("Lados largos", f.long),
+              field("Cabeceras", f.head),
+              f.headNote
+            ]) : null,
+            admin ? el("div", { className: "plan__size" }, [
+              el("div", { className: "plan__card-row" + (f.h ? "" : " plan__card-row--one") }, [
+                field(round ? "Diámetro (cm)" : "Ancho (cm)", f.w), f.h ? field("Fondo (cm)", f.h) : null
+              ]),
+              el("p", { className: "plan__card-sub" }, ["También puedes tirar de los bordes en el plano. ", f.autosize])
+            ]) : null,
+            table ? el("div", { className: "plan__dlg-guests" }, [
+              el("p", { className: "plan__dlg-label", text: "En la mesa" }),
+              f.list,
+              f.add,
+              f.out
+            ]) : null
+          ])
+        ]),
+        el("div", { className: "plan__dlg-actions" }, [
+          el("button", { type: "button", className: "btn btn--sm btn--danger", "data-dlg-delete": "1", text: "Eliminar" }),
+          el("span", { className: "plan__dlg-spacer" }),
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-dlg-close": "1", text: "Cancelar" }),
+          el("button", { type: "submit", className: "btn btn--sm", text: "Guardar" })
+        ])
+      ]);
+      dlg.appendChild(form);
+
+      // Cambios en el borrador: se ven al momento en la mesa de la ventana.
+      f.name.addEventListener("input", function () { d.name = f.name.value; renderEditor(); });
+      if (f.seats) f.seats.addEventListener("input", function () {
+        var n = Number(f.seats.value);
+        if (!Number.isInteger(n) || n < 2 || n > 30 || n === d.seats) return renderEditor();
+        d.seats = n;
+        ed.picked = null;
+        relayout();
+        renderEditor();
+      });
+      [f.long, f.head].forEach(function (sel) {
+        if (sel) sel.addEventListener("change", function () {
+          d.long_side = f.long.value;
+          d.head_side = f.head.value;
+          relayout();
+          renderEditor();
+        });
+      });
+      [[f.w, "w"], [f.h, "h"]].forEach(function (o) {
+        if (o[0]) o[0].addEventListener("input", function () {
+          var v = Math.round(Number(o[0].value) / CM);
+          if (v > 0) { d[o[1]] = v; renderEditor(); }
+        });
+      });
+      if (f.autosize) f.autosize.addEventListener("click", function () { d.w = null; d.h = null; renderEditor(true); });
+      if (f.reset) f.reset.addEventListener("click", function () { relayout(); renderEditor(); });
+      if (f.add) f.add.addEventListener("change", function () {
+        var id = f.add.value, v = occView();
+        f.add.value = "";
+        if (!id) return;
+        var k = ed.picked != null && !v.seats[ed.picked] ? ed.picked : v.seats.indexOf(null);
+        if (k === -1) return toast("La mesa está completa: añade plazas o quita a alguien.", true);
+        v.out = v.out.filter(function (x) { return x !== id; });
+        v.seats[k] = id;
+        setOcc(v);
+        ed.picked = null;
+        renderEditor();
+      });
+      f.list.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-dlg-unseat]");
+        if (!b) return;
+        var id = b.getAttribute("data-dlg-unseat"), v = occView(), k = v.seats.indexOf(id);
+        if (k !== -1) v.seats[k] = null;
+        v.out = v.out.filter(function (x) { return x !== id; });
+        setOcc(v);
+        renderEditor();
+      });
+      form.addEventListener("click", function (e) {
+        if (e.target.closest("[data-dlg-close]")) return closeEditor();
+        if (e.target.closest("[data-dlg-delete]") && deleteTable(ed.t)) closeEditor();
+      });
+      form.addEventListener("submit", function (e) { e.preventDefault(); saveEditor(); });
+      if (f.floor) {
+        bindEditorFloor(f.floor);
+        if (editorRO) editorRO.observe(f.floor);
+      }
+    }
+
+    // Pinta la mesa del borrador, la lista de la mesa y los avisos. syncSize: rellenar también las medidas.
+    function renderEditor(syncSize) {
+      if (!ed) return;
+      var d = ed.d, f = ed.f, table = isTable(d);
+      f.title.textContent = d.name.trim() || KINDS[d.kind].label;
+      var v = table ? occView() : null, taken = v ? v.seats.filter(Boolean).length : 0;
+      f.sub.textContent = KINDS[d.kind].label + (table ? " · " + taken + " de " + d.seats + " plazas" : "");
+
+      if (f.w) {
+        var sz = size(d), L = limits(d);
+        [[f.w, sz.w, L.minW, L.maxW], [f.h, sz.h, L.minH, L.maxH]].forEach(function (o) {
+          if (!o[0]) return;
+          o[0].min = o[2] * CM;
+          o[0].max = o[3] * CM;
+          if (syncSize || document.activeElement !== o[0]) o[0].value = Math.round(o[1]) * CM;
+        });
+        f.autosize.hidden = !d.w && !d.h;
+      }
+      if (!table) return;
+
+      if (f.head) {
+        var n = d.seats;
+        f.headNote.textContent = f.head.value === "ambas" && n % 2
+          ? "Con " + n + " plazas (impar) solo cabe una cabecera, la izquierda, para que los lados queden iguales. Elige «derecha» si la quieres al otro lado."
+          : f.head.value !== "ninguna" && n < 3 ? "Con cabeceras hacen falta al menos 3 plazas." : "";
+        f.headNote.hidden = !f.headNote.textContent;
+      }
+      f.reset.disabled = sameAsAuto(d);
+      f.reset.title = f.reset.disabled ? "Las sillas ya están repartidas por igual" : "Deshacer los cambios de sitio de las sillas";
+
+      // Lista: quién se sienta en cada silla.
+      f.list.textContent = "";
+      var rows = [];
+      v.seats.forEach(function (id, i) {
+        var g = id && byId(guests, id);
+        if (!g) return;
+        var dot = el("span", { className: "plan__card-dot", "aria-hidden": "true" });
+        dot.style.background = groupOf(g).color;
+        rows.push(el("li", { className: ed.picked === i ? "is-picked" : null }, [
+          el("span", { className: "plan__dlg-num", text: String(i + 1) }),
+          dot,
+          el("span", { className: "plan__dlg-name", text: g.name }),
+          g.menu !== "normal" ? el("small", { text: MENUS[g.menu][0] }) : null,
+          el("button", { type: "button", className: "plan__close", "data-dlg-unseat": g.id, "aria-label": "Quitar a " + g.name + " de la mesa", text: "×" })
+        ]));
+      });
+      f.list.appendChild(rows.length ? el("ol", { className: "plan__seated" }, rows)
+        : el("p", { className: "plan__card-sub", text: "Nadie sentado todavía." }));
+
+      // Sentar desde la ventana a quien no tiene mesa.
+      var free = guests.filter(function (g) {
+        return (!g.table_id || g.table_id === ed.t.id) && v.seats.indexOf(g.id) === -1 && v.out.indexOf(g.id) === -1;
+      }).sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
+      f.add.textContent = "";
+      f.add.appendChild(el("option", { value: "", text: free.length
+        ? (ed.picked != null && !v.seats[ed.picked] ? "Sentar en la silla " + (ed.picked + 1) + "…" : "Sentar a alguien sin mesa…")
+        : "No queda nadie sin mesa" }));
+      free.forEach(function (g) { f.add.appendChild(el("option", { value: g.id, text: g.name })); });
+      f.add.disabled = !free.length;
+
+      var out = v.out.map(function (id) { var g = byId(guests, id); return g ? g.name : ""; }).filter(Boolean);
+      f.out.textContent = out.length ? "Sin silla con " + d.seats + " plazas: " + out.join(", ") + ". Volverán a la lista al guardar." : "";
+      f.out.hidden = !out.length;
+
+      drawEditorTable(v);
+    }
+
+    // Mesa grande en la ventana, escalada para llenar el recuadro.
+    function drawEditorTable(v) {
+      var d = ed.d, f = ed.f, s = size(d), fp = footprint(d), pad = 16;
+      var box = ed.drag ? ed.drag.box : null;
+      if (!box) {
+        var hw = Math.max(fp.l, fp.r) + pad, hh = Math.max(fp.t, fp.b) + pad;
+        var bw = f.floor.clientWidth || 420, bh = f.floor.clientHeight || 320;
+        var sc = Math.min(bw / (2 * hw), bh / (2 * hh), 3.2);
+        box = { hw: hw, hh: hh, sc: sc, left: (bw - 2 * hw * sc) / 2, top: (bh - 2 * hh * sc) / 2 };
+      }
+      ed.box = box;
+      f.stage.style.width = 2 * box.hw + "px";
+      f.stage.style.height = 2 * box.hh + "px";
+      f.stage.style.left = box.left + "px";
+      f.stage.style.top = box.top + "px";
+      f.stage.style.transform = "scale(" + box.sc + ")";
+      f.stage.textContent = "";
+      var node = el("div", { className: "ptable ptable--" + d.kind + " ptable--editor" });
+      node.style.left = box.hw - s.w / 2 + "px";
+      node.style.top = box.hh - s.h / 2 + "px";
+      node.style.width = s.w + "px";
+      node.style.height = s.h + "px";
+      drawTable(node, d, function (i) { return v.seats[i] && byId(guests, v.seats[i]); }, function (g, i) {
+        return ed.picked === i || (!!ed.drag && ed.drag.over === i);
+      }, true);
+      node.querySelectorAll(".pseat").forEach(function (n) {
+        var i = Number(n.getAttribute("data-seat"));
+        n.tabIndex = 0;
+        n.setAttribute("role", "button");
+        n.setAttribute("aria-label", n.title);
+        if (ed.drag && ed.drag.i === i && ed.drag.moved) n.classList.add("is-dragging");
+        if (ed.drag && ed.drag.over === i) n.classList.add("is-swap");
+      });
+      f.stage.appendChild(node);
+    }
+
+    // Punto de la pantalla -> posición respecto al centro de la mesa del borrador.
+    function editorPoint(e) {
+      var r = ed.f.floor.getBoundingClientRect(), b = ed.box;
+      return { x: (e.clientX - r.left - b.left) / b.sc - b.hw, y: (e.clientY - r.top - b.top) / b.sc - b.hh };
+    }
+    // Silla (que no sea la i) bajo el punto p, para cambiar de sitio a los invitados.
+    function seatUnder(p, i) {
+      var best = null, bd = 15;
+      for (var j = 0; j < ed.d.seats; j++) {
+        if (j === i) continue;
+        var c = seatPos(ed.d, j), dd = Math.hypot(c.x - p.x, c.y - p.y);
+        if (dd < bd) { bd = dd; best = j; }
+      }
+      return best;
+    }
+    function tapSeat(i) {
+      if (ed.picked == null) ed.picked = i;
+      else if (ed.picked === i) ed.picked = null;
+      else { swapSeats(ed.picked, i); ed.picked = null; }
+      renderEditor();
+    }
+
+    function bindEditorFloor(floorEl) {
+      floorEl.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0 || !ed) return;
+        var n = e.target.closest(".pseat");
+        if (!n) {
+          if (ed.picked != null) { ed.picked = null; renderEditor(); }
+          return;
+        }
+        e.preventDefault();
+        var i = Number(n.getAttribute("data-seat"));
+        ed.drag = { i: i, sx: e.clientX, sy: e.clientY, moved: false, over: null, box: ed.box, start: { s: ed.d.seat_layout[i].s, f: ed.d.seat_layout[i].f } };
+        try { floorEl.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
+      });
+      floorEl.addEventListener("pointermove", function (e) {
+        var g = ed && ed.drag;
+        if (!g) return;
+        if (!g.moved && Math.abs(e.clientX - g.sx) + Math.abs(e.clientY - g.sy) < 5) return;
+        g.moved = true;
+        var p = editorPoint(e), over = seatUnder(p, g.i);
+        g.over = over;
+        // Encima de otra silla: se cambiarán los invitados; la silla arrastrada se queda en su sitio.
+        ed.d.seat_layout[g.i] = over != null ? { s: g.start.s, f: g.start.f }
+          : spotAt(ed.d, size(ed.d), p.x, p.y, e.altKey ? 0 : SEAT_STEP[ed.d.kind]);
+        drawEditorTable(occView());
+      });
+      function end(cancel) {
+        var g = ed && ed.drag;
+        if (!g) return;
+        ed.drag = null;
+        if (cancel) ed.d.seat_layout[g.i] = g.start;
+        else if (!g.moved) return tapSeat(g.i);
+        else if (g.over != null) { swapSeats(g.i, g.over); ed.picked = null; }
+        renderEditor();
+      }
+      floorEl.addEventListener("pointerup", function () { end(false); });
+      floorEl.addEventListener("pointercancel", function () { end(true); });
+      // Teclado: Intro / espacio = tocar la silla; flechas = moverla alrededor de la mesa.
+      floorEl.addEventListener("keydown", function (e) {
+        var n = e.target.closest(".pseat");
+        if (!n || !ed) return;
+        var i = Number(n.getAttribute("data-seat"));
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapSeat(i); }
+        else if (ARROWS[e.key]) {
+          var p = ed.d.seat_layout[i], a = ARROWS[e.key];
+          var dir = p.s === "o" ? a[0] + a[1] : p.s === "t" || p.s === "b" ? a[0] : a[1];
+          if (!dir) return;
+          e.preventDefault();
+          var step = SEAT_STEP[ed.d.kind] * (e.shiftKey ? 4 : 1), nf = p.f + dir * step;
+          ed.d.seat_layout[i] = { s: p.s, f: Math.round((p.s === "o" ? (nf % 1 + 1) % 1 : lim(nf, 0, 1)) * 1e4) / 1e4 };
+          renderEditor();
+        } else return;
+        var again = ed && ed.f.stage.querySelector('[data-seat="' + i + '"]');
+        if (again) again.focus();
+      });
+    }
+
+    function saveEditor() {
+      var t = ed.t, d = ed.d, f = ed.f, table = isTable(t);
+      var patch = { name: f.name.value.trim() };
+      if (table) {
+        var n = Number(f.seats.value);
+        if (!Number.isInteger(n) || n < 2 || n > 30) { toast("Entre 2 y 30 plazas.", true); return f.seats.focus(); }
+        if (f.head && f.head.value !== "ninguna" && n < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return f.seats.focus(); }
+        patch.seats = d.seats;
+        if (f.head) { patch.head_side = d.head_side || "ninguna"; patch.long_side = d.long_side || "ambos"; }
+        patch.seat_layout = sameAsAuto(d) ? null : d.seat_layout.map(function (p) { return { s: p.s, f: Math.round(p.f * 1e4) / 1e4 }; });
+      }
+      if (admin) {
+        var L = limits(d);
+        if (d.w !== t.w) patch.w = d.w ? lim(d.w, L.minW, L.maxW) : null;
+        if (f.h && d.h !== t.h) patch.h = d.h ? lim(d.h, L.minH, L.maxH) : null;
+      }
+      var c = clamp(Object.assign({}, t, patch), t.x, t.y);
+      if (c.x !== t.x || c.y !== t.y) { patch.x = c.x; patch.y = c.y; }
+
+      // Invitados que cambian de silla, se sientan o se levantan.
+      var moves = {}, moved = 0;
+      if (table) {
+        var v = occView();
+        if (v.out.length && !confirm(v.out.length + " invitado(s) se quedarán sin silla. ¿Continuar?")) return;
+        v.seats.forEach(function (id, i) {
+          var g = id && byId(guests, id);
+          if (g && (g.table_id !== t.id || g.seat !== i)) { moves[id] = i; moved++; }
+        });
+        seatedAt(t.id).forEach(function (g) { if (v.seats.indexOf(g.id) === -1) { moves[g.id] = null; moved++; } });
+      }
+
+      Object.assign(t, patch);
+      Object.keys(moves).forEach(function (id) {
+        var g = byId(guests, id);
+        g.table_id = moves[id] == null ? null : t.id;
+        g.seat = moves[id];
+      });
+      closeEditor();
+      render();
+      sb.from("wedding_tables").update(patch).eq("id", t.id).then(function (r) {
+        if (r.error) return fail(r.error);
+        if (!moved) return toast("Mesa guardada.");
+        return sb.rpc("set_table_seats", { p_table: t.id, p_seats: moves }).then(function (r2) {
+          if (r2.error) return fail(r2.error);
+          guestsChanged();
+          toast("Mesa guardada.");
+        });
+      });
+    }
+
+    if (dlg) {
+      // Esc o clic fuera de la ventana (pulsado y soltado fuera): cerrar sin guardar.
+      var downOutside = false;
+      dlg.addEventListener("cancel", function (e) { e.preventDefault(); closeEditor(); });
+      dlg.addEventListener("pointerdown", function (e) { downOutside = e.target === dlg; });
+      dlg.addEventListener("click", function (e) { if (e.target === dlg && downOutside) closeEditor(); });
+    }
+    // La mesa de la ventana se vuelve a encajar si cambia el tamaño del recuadro.
+    var editorRO = window.ResizeObserver ? new ResizeObserver(function () {
+      if (ed && !ed.drag && ed.f.floor) drawEditorTable(occView());
+    }) : null;
 
     // Arrastrar invitados (escritorio): desde la bandeja o desde una silla ocupada.
     root.addEventListener("dragstart", function (e) {
@@ -1128,9 +1555,20 @@
       var s = d.target.closest("[data-seat]");
       if (selGuest && !ro) return seatGuest(selGuest, d.t.id, s ? Number(s.getAttribute("data-seat")) : null);
       selGuest = null;
+      // Doble clic / doble toque: abrir la ventana para editarlo y colocar sus sillas.
+      // (A mano: el primer toque vuelve a pintar la mesa y el navegador no ve el doble clic.)
+      var now = Date.now();
+      if (!ro && lastTap && lastTap.id === d.t.id && now - lastTap.at < 450) {
+        lastTap = null;
+        selTable = d.t.id;
+        render();
+        return openEditor(d.t.id);
+      }
+      lastTap = { id: d.t.id, at: now };
       selTable = selTable === d.t.id ? null : d.t.id;
       render();
     }
+    var lastTap = null;
     stage.addEventListener("pointerup", endDrag);
     stage.addEventListener("pointercancel", function () {
       if (drag) { Object.assign(drag.t, { x: drag.x, y: drag.y, w: drag.w, h: drag.h }); drag = null; renderFloor(); }

@@ -554,11 +554,17 @@ p { margin: 0 0 1em; }
 #panel-message { margin-bottom: 20px; }
 #admin-message { margin-bottom: 20px; }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+/* Si no caben, las pestañas se deslizan en horizontal (la línea inferior es una sombra para no recortarse). */
+.tabs {
+  display: flex; gap: 4px; box-shadow: inset 0 -1px var(--line); margin-bottom: 20px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.tabs::-webkit-scrollbar { display: none; }
 .tabs__tab {
   font: inherit; font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent;
-  padding: .7em 1.2em; color: var(--muted); cursor: pointer; margin-bottom: -1px;
+  padding: .7em 1.2em; color: var(--muted); cursor: pointer; flex: none; white-space: nowrap;
 }
+@media (max-width: 560px) { .tabs__tab { padding: .7em .9em; } }
 .tabs__tab[aria-selected="true"] { color: var(--accent-dark); border-bottom-color: var(--accent); }
 .tabs__tab:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
 
@@ -730,6 +736,97 @@ p { margin: 0 0 1em; }
 .tasks__add { display: grid; grid-template-columns: 1fr 180px auto; gap: 12px; align-items: start; }
 .tasks__submit { padding-top: 27px; }
 @media (max-width: 640px) { .tasks__add { grid-template-columns: 1fr; } .tasks__submit { padding-top: 0; } }
+
+/* ---------- Timing (minuto a minuto) ---------- */
+.timing__toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; flex-wrap: wrap; margin-bottom: 12px; }
+.timing__summary { margin: 0; color: var(--muted); font-size: .9rem; }
+.timing__tools { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* La tabla se maqueta con grid según el ancho del panel (no de la pantalla: en el admin hay menú lateral):
+   una línea por momento si cabe, dos líneas en anchos medios y tarjetas en móvil. */
+.timing-box { container-type: inline-size; }
+.timing, .timing thead, .timing tbody { display: block; }
+.timing tr {
+  display: grid; gap: 2px 8px; align-items: start;
+  grid-template-columns: 9em 9em minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .9fr) 40px;
+  grid-template-areas: "start end title place resp notes del";
+  padding: 6px 0; border-bottom: 1px solid var(--line);
+}
+.timing tbody tr:last-child { border-bottom: 0; }
+.timing th, .timing td { display: block; padding: 0; border: 0; min-width: 0; }
+.timing th { padding: 4px .75em; }
+.timing__c-start { grid-area: start; }
+.timing__c-end { grid-area: end; }
+.timing__c-title { grid-area: title; }
+.timing__c-place { grid-area: place; }
+.timing__c-resp { grid-area: resp; }
+.timing__c-notes { grid-area: notes; }
+.timing__c-del { grid-area: del; }
+.timing td.timing__c-del { padding-top: 4px; text-align: right; }
+
+.timing__input {
+  width: 100%; min-width: 0; padding: .5em .6em; border: 1px solid transparent; border-radius: 8px;
+  font: inherit; background: transparent; color: inherit; text-overflow: ellipsis;
+}
+.timing__input:hover { border-color: var(--line); }
+.timing__input:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px rgba(181, 131, 141, .18); }
+.timing__input.is-saving { opacity: .55; }
+.timing__input--time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.timing__c-title .timing__input { font-weight: 500; }
+.timing__input::placeholder { color: transparent; }
+.timing__input:hover::placeholder, .timing__input:focus::placeholder { color: var(--muted); }
+.timing__time small { padding: 0 .75em; font-size: .78rem; }
+.timing .btn { padding: .15em .65em; font-size: 1rem; line-height: 1.4; }
+
+/* Dos líneas: hora y momento arriba; lugar, responsable y notas debajo del momento */
+@container (max-width: 1100px) {
+  .timing tr {
+    grid-template-columns: 9em 9em minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 40px;
+    grid-template-areas: "start end title title title del" "start end place resp notes del";
+  }
+  .timing thead th { padding-top: 2px; padding-bottom: 2px; }
+}
+
+/* Tarjetas: cada momento es una ficha con la hora arriba y cada campo con su etiqueta */
+@container (max-width: 880px) {
+  .timing thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .timing tr, .timing tbody tr:last-child {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px 10px;
+    grid-template-areas: "start end del" "title title title" "place resp resp" "notes notes notes";
+    padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  }
+  .timing td[data-label]::before {
+    content: attr(data-label); display: block; margin: 0 0 2px .1em;
+    font-size: .68rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  }
+  .timing td.timing__c-del { padding: 0; }
+  .timing__input { border-color: var(--line); font-size: 1rem; }
+  .timing__input::placeholder { color: var(--muted); opacity: .7; }
+  .timing__c-title .timing__input { font-weight: 600; }
+  .timing__time small { padding: 2px .2em 0; }
+  .timing .btn { min-width: 38px; min-height: 38px; }
+  .timing__toolbar { align-items: flex-start; }
+}
+@container (max-width: 400px) {
+  .timing tr, .timing tbody tr:last-child { grid-template-areas: "start end del" "title title title" "place place place" "resp resp resp" "notes notes notes"; }
+  .timing__tools { width: 100%; }
+  .timing__tools .btn { flex: 1; }
+}
+
+/* Alta de un momento: Hora · Hasta · Momento (ancho) / Lugar · Responsable · Notas */
+.timing__form { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 20px; }
+.timing__form h3 { font-size: 1.3rem; margin: 0; }
+.timing__add { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.timing__add .field { grid-column: span 2; }
+.timing__add .field:nth-child(-n+2) { grid-column: span 1; }
+.timing__add .field:nth-child(3) { grid-column: span 4; }
+.timing__add .field { min-width: 0; }
+.timing__add .field input { width: 100%; min-width: 0; }
+@container (max-width: 760px) {
+  .timing__add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .timing__add .field, .timing__add .field:nth-child(3) { grid-column: 1 / -1; }
+  .timing__add .field:nth-child(-n+2) { grid-column: span 1; }
+}
 
 /* ---------- Plan de mesas (por boda): salón visto desde arriba ---------- */
 .plan { position: relative; --wood: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='128'><rect x='-33' y='0' width='160' height='16' fill='%23ab784c'/><rect x='-33' y='0' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='287' y='0' width='160' height='16' fill='%23ab784c'/><rect x='287' y='0' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='127' y='0' width='160' height='16' fill='%2396653d'/><rect x='127' y='0' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='287' y='0' width='160' height='16' fill='%23ab784c'/><rect x='287' y='0' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-33' y='0' width='160' height='16' fill='%23ab784c'/><rect x='-33' y='0' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='15' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='0' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-131' y='16' width='160' height='16' fill='%23a8754a'/><rect x='-131' y='16' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='189' y='16' width='160' height='16' fill='%23a8754a'/><rect x='189' y='16' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='29' y='16' width='160' height='16' fill='%23a06f45'/><rect x='29' y='16' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='189' y='16' width='160' height='16' fill='%23a3714a'/><rect x='189' y='16' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-131' y='16' width='160' height='16' fill='%23a3714a'/><rect x='-131' y='16' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='31' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='16' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-154' y='32' width='160' height='16' fill='%2396653d'/><rect x='-154' y='32' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='166' y='32' width='160' height='16' fill='%2396653d'/><rect x='166' y='32' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='6' y='32' width='160' height='16' fill='%239d6b41'/><rect x='6' y='32' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='166' y='32' width='160' height='16' fill='%23ab784c'/><rect x='166' y='32' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-154' y='32' width='160' height='16' fill='%23ab784c'/><rect x='-154' y='32' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='47' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='32' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-102' y='48' width='160' height='16' fill='%23b07c50'/><rect x='-102' y='48' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='218' y='48' width='160' height='16' fill='%23b07c50'/><rect x='218' y='48' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='58' y='48' width='160' height='16' fill='%2396653d'/><rect x='58' y='48' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='218' y='48' width='160' height='16' fill='%23a8754a'/><rect x='218' y='48' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-102' y='48' width='160' height='16' fill='%23a8754a'/><rect x='-102' y='48' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='63' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='48' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-91' y='64' width='160' height='16' fill='%239d6b41'/><rect x='-91' y='64' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='229' y='64' width='160' height='16' fill='%239d6b41'/><rect x='229' y='64' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='69' y='64' width='160' height='16' fill='%23b07c50'/><rect x='69' y='64' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='229' y='64' width='160' height='16' fill='%23a06f45'/><rect x='229' y='64' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-91' y='64' width='160' height='16' fill='%23a06f45'/><rect x='-91' y='64' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='79' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='64' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-124' y='80' width='160' height='16' fill='%23a3714a'/><rect x='-124' y='80' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='196' y='80' width='160' height='16' fill='%23a3714a'/><rect x='196' y='80' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='36' y='80' width='160' height='16' fill='%23b07c50'/><rect x='36' y='80' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='196' y='80' width='160' height='16' fill='%23a3714a'/><rect x='196' y='80' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-124' y='80' width='160' height='16' fill='%23a3714a'/><rect x='-124' y='80' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='95' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='80' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-129' y='96' width='160' height='16' fill='%2396653d'/><rect x='-129' y='96' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='191' y='96' width='160' height='16' fill='%2396653d'/><rect x='191' y='96' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='31' y='96' width='160' height='16' fill='%23a3714a'/><rect x='31' y='96' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='191' y='96' width='160' height='16' fill='%2399683f'/><rect x='191' y='96' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-129' y='96' width='160' height='16' fill='%2399683f'/><rect x='-129' y='96' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='111' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='96' width='320' height='1' fill='%23fff' fill-opacity='.06'/><rect x='-98' y='112' width='160' height='16' fill='%23a8754a'/><rect x='-98' y='112' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='222' y='112' width='160' height='16' fill='%23a8754a'/><rect x='222' y='112' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='62' y='112' width='160' height='16' fill='%23a06f45'/><rect x='62' y='112' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='222' y='112' width='160' height='16' fill='%2399683f'/><rect x='222' y='112' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='-98' y='112' width='160' height='16' fill='%2399683f'/><rect x='-98' y='112' width='1' height='16' fill='%23000' fill-opacity='.18'/><rect x='0' y='127' width='320' height='1' fill='%23000' fill-opacity='.16'/><rect x='0' y='112' width='320' height='1' fill='%23fff' fill-opacity='.06'/></svg>"); }
@@ -980,6 +1077,67 @@ p { margin: 0 0 1em; }
 .plan__link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-dark); cursor: pointer; text-align: left; }
 .plan__link:hover { text-decoration: underline; }
 
+/* Ventana «Editar mesa y sillas» */
+.plan__dialog {
+  width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: 20px;
+  overflow: auto; background: var(--surface); color: var(--ink); box-shadow: 0 30px 80px rgba(20, 8, 2, .45);
+}
+.plan__dialog--small { width: min(420px, calc(100vw - 32px)); }
+.plan__dialog::backdrop { background: rgba(43, 37, 35, .55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.plan__dialog[open] { animation: dlg-in .2s ease-out; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.plan__dialog [hidden] { display: none !important; }
+.plan__dlg { display: grid; gap: 14px; padding: 18px 20px 16px; }
+.plan__dlg-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.plan__dlg-head h3 { margin: 0; font-size: 1.45rem; overflow-wrap: anywhere; }
+.plan__dlg-body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.plan__dialog--small .plan__dlg-body { grid-template-columns: minmax(0, 1fr); }
+.plan__dlg-fields { display: grid; gap: 10px; align-content: start; }
+.plan__dlg-set { display: grid; gap: 8px; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.plan__dlg-set legend { padding: 0 6px; font-size: .8rem; font-weight: 600; color: var(--accent-dark); }
+.plan__dlg-label { margin: 0 0 4px; font-size: .8rem; font-weight: 600; }
+.plan__dlg-guests { display: grid; gap: 6px; }
+.plan__dlg-guests select { width: 100%; padding: .5em .7em; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: .88rem; background: #fff; color: inherit; }
+.plan__dlg-seated .plan__seated { max-height: 210px; }
+.plan__dlg-seated li { padding: 2px 4px; border-radius: 8px; }
+.plan__dlg-seated li.is-picked { background: #f3e6ea; }
+.plan__dlg-num {
+  flex: none; min-width: 20px; height: 20px; border-radius: 99px; display: grid; place-items: center;
+  font-size: .7rem; font-weight: 700; background: #f1ebe4; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.plan__dlg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan__dlg-warn { margin: 0; padding: 8px 10px; border-radius: 10px; background: #fbeaea; color: #8c2a20; font-size: .84rem; }
+.plan__dlg-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+.plan__dlg-spacer { flex: 1; }
+
+/* La mesa en grande, sobre la madera del salón */
+.plan__editor { display: grid; gap: 8px; }
+.plan__editor-floor {
+  position: relative; height: 340px; overflow: hidden; border-radius: 14px; touch-action: none;
+  background: radial-gradient(ellipse at 50% 40%, rgba(255, 236, 210, .16), rgba(40, 22, 10, .28) 100%), var(--wood) 0 0 / 320px 128px, #9d6b41;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+}
+.plan__editor-stage { position: absolute; transform-origin: 0 0; }
+.plan__editor-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.ptable--editor { cursor: default; }
+.ptable--editor .pseat { cursor: grab; z-index: 2; }
+.ptable--editor .pseat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
+.ptable--editor .pseat:hover .pseat__chair { box-shadow: 0 0 0 2px #fff, 0 3px 5px rgba(30, 14, 4, .45); }
+.ptable--editor .pseat.is-selected .pseat__chair { background: #fff; box-shadow: 0 0 0 2px var(--accent), 0 3px 5px rgba(30, 14, 4, .45); }
+.ptable--editor .pseat.is-dragging { cursor: grabbing; z-index: 4; }
+.ptable--editor .pseat.is-dragging .pseat__chair { box-shadow: 0 8px 14px rgba(30, 14, 4, .55); }
+.ptable--editor .pseat.is-swap .pseat__chair, .ptable--editor .pseat.is-swap .pseat__av { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--accent); }
+.ptable--editor .pseat.is-taken .pseat__av { animation: none; }
+.ptable--editor .pseat__av, .ptable--editor .pseat__chair { pointer-events: none; }
+
+@media (max-width: 760px) {
+  .plan__dialog { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0; }
+  .plan__dialog--small { height: auto; margin: auto; border-radius: 20px; width: calc(100vw - 24px); }
+  .plan__dlg { padding: 14px 14px 12px; }
+  .plan__dlg-body { grid-template-columns: minmax(0, 1fr); }
+  .plan__editor-floor { height: min(300px, 46dvh); }
+}
+
 /* Bandeja inferior: invitados por grupo y elementos */
 .plan__tray {
   margin-top: 14px; padding: 12px; border-radius: 18px;
@@ -1106,7 +1264,7 @@ p { margin: 0 0 1em; }
   .gav__circle { width: 38px; height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ptable.is-target .ptable__cloth, .pseat.is-taken .pseat__av { animation: none; }
+  .ptable.is-target .ptable__cloth, .pseat.is-taken .pseat__av, .plan__dialog[open] { animation: none; }
 }
 
 /* Plan de mesas en solo lectura (enlace compartido) */
