@@ -30,6 +30,39 @@
     if (btn) btn.disabled = busy;
   }
 
+  // Botón con un ojo para mostrar u ocultar la contraseña.
+  var EYE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.7-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
+  function addPasswordToggles(root) {
+    root.querySelectorAll('input[type="password"]').forEach(function (input) {
+      if (input.parentNode.classList.contains("password")) return;
+      var wrap = document.createElement("div");
+      wrap.className = "password";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "password__toggle";
+      btn.setAttribute("aria-controls", input.id);
+      function sync() {
+        var shown = input.type === "text";
+        btn.innerHTML = shown ? EYE_OFF : EYE;
+        btn.setAttribute("aria-label", shown ? "Ocultar contraseña" : "Mostrar contraseña");
+        btn.setAttribute("aria-pressed", shown ? "true" : "false");
+      }
+      btn.addEventListener("click", function () {
+        input.type = input.type === "password" ? "text" : "password";
+        sync();
+        input.focus();
+      });
+      sync();
+      wrap.appendChild(btn);
+    });
+  }
+
+  addPasswordToggles(document);
+
   // Si ya hay sesión, login y registro llevan directamente al panel
   // (también al volver del enlace de confirmación del correo).
   if ((login || register) && !recovering) {
@@ -90,6 +123,7 @@
         '<span class="field__error"></span></div>' +
         '<button class="btn btn--block" type="submit">Guardar contraseña</button>';
       login.parentNode.insertBefore(reset, login);
+      addPasswordToggles(reset);
       reset.addEventListener("submit", function (e) {
         e.preventDefault();
         if (!setError(reset.password, reset.password.value.length >= 8 ? "" : "Mínimo 8 caracteres.")) return;
