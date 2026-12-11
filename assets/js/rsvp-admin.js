@@ -13,6 +13,9 @@
   var sb = auth.client;
   var el = ui.el;
 
+  var BUCKET = "wedding-assets"; // ver supabase/migrations/*_imagenes_formulario.sql
+  var IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"];
+
   function formUrl(token) { return new URL("../confirmar.html#" + token, location.href).href; }
 
   function copy(text) {
@@ -64,8 +67,7 @@
     var dirty = false;
     var guests = [], responses = [];
     var view = "diseno";      // diseno | preguntas | respuestas
-    var previewMode = "general";
-    var loaded = false;
+    var previewMode = "general";    var loaded = false;
 
     var msg = el("div", { className: "form__message", role: "status" });
     var root = el("div", { className: "rsvp-ed" });
@@ -140,6 +142,7 @@
         if (view === "diseno") designView(main);
         else questionsView(main);
         main.appendChild(saveBar());
+        // Editor a la izquierda y vista previa siempre visible a la derecha (debajo solo en pantallas muy estrechas).
         root.appendChild(el("div", { className: "rsvp-ed__grid" }, [main, previewBox()]));
         renderPreview();
       }
@@ -187,11 +190,19 @@
           say(on ? "El formulario vuelve a aceptar respuestas." : "Formulario cerrado: los invitados ya no pueden responder.", true);
         });
       });
-      var input = el("input", { type: "text", readonly: true, value: url, "aria-label": "Enlace general del formulario" });
+      var input = el("input", { type: "text", id: "rsvp-general-url", readonly: true, value: url });
       input.addEventListener("focus", function () { input.select(); });
-      var copyBtn = el("button", { type: "button", className: "btn btn--sm", text: "Copiar" });
-      copyBtn.addEventListener("click", function () { copy(url).then(function () { say("Enlace general copiado.", true); }); });
-      var regen = el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Nuevo enlace" });
+      var copyBtn = el("button", { type: "button", className: "rsvp-ed__act rsvp-ed__act--main", text: "Copiar" });
+      var copyTimer = null;
+      copyBtn.addEventListener("click", function () {
+        copy(url).then(function () {
+          copyBtn.textContent = "¡Copiado!";
+          copyBtn.classList.add("is-done");
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(function () { copyBtn.textContent = "Copiar"; copyBtn.classList.remove("is-done"); }, 1800);
+        });
+      });
+      var regen = el("button", { type: "button", className: "rsvp-ed__minor", text: "Nuevo enlace" });
       regen.addEventListener("click", function () {
         if (!confirm("¿Generar un enlace general nuevo? El actual dejará de funcionar. Los enlaces personales de cada invitado no cambian.")) return;
         sb.rpc("regenerate_rsvp_token", { p_wedding: wedding.id }).then(function (r) {
@@ -201,11 +212,13 @@
           say("Enlace general nuevo creado. El anterior ya no funciona.", true);
         });
       });
-      var del = el("button", { type: "button", className: "btn btn--sm btn--danger", text: "Eliminar formulario" });
+      var del = el("button", { type: "button", className: "rsvp-ed__minor rsvp-ed__minor--danger", text: "Eliminar formulario" });
       del.addEventListener("click", function () {
         if (!confirm("¿Eliminar el formulario? Ningún enlace funcionará. Las respuestas recibidas se conservan.")) return;
         sb.from("wedding_forms").delete().eq("wedding_id", wedding.id).then(function (r) {
           if (r.error) return say(auth.friendly(r.error), false);
+          removeUnused(savedImages().concat(uploads), []); // su logo y su portada también
+          uploads = [];
           form = null;
           resetDraft();
           render();
@@ -214,17 +227,34 @@
         });
       });
       var closedByDate = form.deadline && ui.daysUntil(form.deadline) < 0;
-      return el("div", { className: "rsvp-ed__bar" }, [
-        el("label", { className: "switch" }, [
-          open, el("span", { className: "switch__track", "aria-hidden": "true" }),
-          el("span", { className: "switch__text", text: !form.is_open ? "Cerrado" : closedByDate ? "Cerrado (pasó la fecha límite)" : "Recibiendo respuestas" })
+      var isOpen = form.is_open && !closedByDate;
+      var sub = !form.is_open ? "Los invitados no pueden responder."
+        : closedByDate ? "Pasó la fecha límite (" + ui.fmtDate(form.deadline) + "). Cámbiala en «Diseño y textos»."
+        : form.deadline ? "Hasta el " + ui.parseDate(form.deadline).toLocaleDateString("es-CO", { day: "numeric", month: "long" }) + "."
+        : "Sin fecha límite.";
+
+      return el("div", { className: "rsvp-ed__bar" + (isOpen ? " is-open" : " is-closed") }, [
+        el("div", { className: "rsvp-ed__bar-head" }, [
+          el("label", { className: "switch rsvp-ed__status" }, [
+            open, el("span", { className: "switch__track", "aria-hidden": "true" }),
+            el("span", { className: "rsvp-ed__status-text" }, [
+              el("strong", { text: isOpen ? "Recibiendo respuestas" : "Formulario cerrado" }),
+              el("small", { text: sub })
+            ])
+          ]),
+          el("div", { className: "rsvp-ed__bar-menu" }, [regen, del])
         ]),
-        el("div", { className: "share-box__link" }, [
-          input, copyBtn,
-          el("a", { className: "btn btn--sm btn--ghost", href: waLink(null, url), target: "_blank", rel: "noopener", text: "WhatsApp" }),
-          el("a", { className: "btn btn--sm btn--ghost", href: url, target: "_blank", rel: "noopener", text: "Ver" })
-        ]),
-        regen, del
+        el("div", { className: "rsvp-ed__link" }, [
+          el("label", { for: input.id }, ["Enlace general ", el("small", { text: "para grupos de WhatsApp o redes" })]),
+          el("div", { className: "rsvp-ed__link-row" }, [
+            input,
+            el("div", { className: "rsvp-ed__link-actions" }, [
+              copyBtn,
+              el("a", { className: "rsvp-ed__act", href: waLink(null, url), target: "_blank", rel: "noopener", text: "WhatsApp" }),
+              el("a", { className: "rsvp-ed__act", href: url, target: "_blank", rel: "noopener", text: "Abrir ↗" })
+            ])
+          ])
+        ])
       ]);
     }
 
@@ -284,6 +314,8 @@
       btn.addEventListener("click", function () { save(btn); });
       undo.addEventListener("click", function () {
         if (!dirty || !confirm("¿Descartar los cambios sin guardar?")) return;
+        removeUnused(uploads, savedImages());
+        uploads = [];
         resetDraft();
         render();
       });
@@ -313,7 +345,8 @@
       }
       var s = draft.settings;
       ["title", "attend_label", "yes_label", "no_label"].forEach(function (k) { s[k] = (s[k] || "").trim() || RF.DEFAULT_SETTINGS[k]; });
-      if (s.design.cover_url && !/^https:\/\/\S+$/i.test(s.design.cover_url)) return "La imagen de portada tiene que ser un enlace que empiece por https://";
+      if (s.design.cover_url && !RF.imageOk(s.design.cover_url)) return "La imagen de portada tiene que ser un enlace que empiece por https://";
+      if (s.design.logo_url && !RF.imageOk(s.design.logo_url)) return "El logo tiene que ser un enlace que empiece por https://";
       return "";
     }
 
@@ -322,14 +355,102 @@
       if (problem) return say(problem, false);
       btn.disabled = true;
       var patch = { settings: draft.settings, questions: draft.questions, deadline: draft.deadline || null };
+      var before = savedImages();
       sb.from("wedding_forms").update(patch).eq("wedding_id", wedding.id).select().single().then(function (r) {
         btn.disabled = false;
         if (r.error) return say(auth.friendly(r.error), false);
         form = r.data;
+        // Fuera las imágenes que ya no usa (las sustituidas y las subidas sin llegar a usarse).
+        removeUnused(before.concat(uploads), savedImages());
+        uploads = [];
         resetDraft();
         render();
         say("Formulario guardado: los invitados ya lo ven así.", true);
       });
+    }
+
+    // ---------- Imágenes (logo y portada) en Supabase Storage ----------
+    var uploads = []; // URLs subidas en esta edición y aún sin guardar
+
+    function savedImages() {
+      var d = (form && form.settings && form.settings.design) || {};
+      return [d.logo_url, d.cover_url].filter(Boolean);
+    }
+    // Ruta dentro del bucket si la URL es nuestra (las de otras webs no se tocan).
+    function storagePath(url) {
+      var mark = "/storage/v1/object/public/" + BUCKET + "/";
+      var i = String(url || "").indexOf(mark);
+      return i === -1 ? null : decodeURIComponent(url.slice(i + mark.length).split("?")[0]);
+    }
+    function removeUnused(urls, keep) {
+      var paths = urls.filter(function (u) { return keep.indexOf(u) === -1; }).map(storagePath).filter(Boolean);
+      if (paths.length) sb.storage.from(BUCKET).remove(paths); // si falla, solo queda un archivo huérfano
+    }
+
+    function uploadImage(file, kind) {
+      if (IMAGE_TYPES.indexOf(file.type) === -1) return Promise.reject(new Error("Sube una imagen PNG, JPG, WebP, GIF o SVG."));
+      if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error("La imagen pesa más de 5 MB. Redúcela y vuelve a probar."));
+      var ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" }[file.type];
+      var path = wedding.id + "/" + kind + "-" + Date.now() + "." + ext;
+      return sb.storage.from(BUCKET).upload(path, file, { cacheControl: "31536000", contentType: file.type, upsert: false }).then(function (r) {
+        if (r.error) throw r.error;
+        var url = sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+        uploads.push(url);
+        return url;
+      });
+    }
+
+    // Imagen con miniatura, «Subir» (o arrastrar), «Quitar» y, como alternativa, pegar un enlace.
+    function imagePicker(key, kind, label, hint, extra) {
+      var d = draft.settings.design, url = d[key];
+      var file = el("input", { type: "file", accept: IMAGE_TYPES.join(","), hidden: true });
+      var thumb = el("div", { className: "rsvp-ed__img-thumb rsvp-ed__img-thumb--" + kind }, [
+        url && RF.imageOk(url) ? el("img", { src: url, alt: "" }) : el("span", { text: kind === "logo" ? "Sin logo" : "Sin imagen" })
+      ]);
+      var upBtn = el("button", { type: "button", className: "btn btn--sm", text: url ? "Cambiar" : (kind === "logo" ? "Subir logo" : "Subir imagen") });
+      var rmBtn = url ? el("button", { type: "button", className: "btn btn--sm btn--danger", text: "Quitar" }) : null;
+      var link = input(url && !storagePath(url) ? url : "", function (v) { d[key] = v.trim(); }, { type: "url", maxlength: 600, placeholder: "https://…", "aria-label": label + ": enlace" });
+      var linkBox = el("details", { className: "rsvp-ed__img-link" }, [el("summary", { text: "o pega un enlace" }), link]);
+      if (link.value) linkBox.open = true;
+
+      function take(f) {
+        if (!f) return;
+        upBtn.disabled = true;
+        upBtn.textContent = "Subiendo…";
+        uploadImage(f, kind).then(function (u) {
+          d[key] = u;
+          changed(true);
+          say((kind === "logo" ? "Logo subido" : "Imagen subida") + ". Guarda los cambios para que lo vean los invitados.", true);
+        }).catch(function (err) {
+          upBtn.disabled = false;
+          upBtn.textContent = url ? "Cambiar" : "Subir";
+          say(err && err.message ? auth.friendly(err) : "No se pudo subir la imagen.", false);
+        });
+      }
+      file.addEventListener("change", function () { take(file.files[0]); file.value = ""; });
+      upBtn.addEventListener("click", function () { file.click(); });
+      if (rmBtn) rmBtn.addEventListener("click", function () { d[key] = ""; changed(true); });
+
+      var box = el("div", { className: "rsvp-ed__img" }, [
+        thumb,
+        el("div", { className: "rsvp-ed__img-body" }, [
+          el("strong", { text: label }),
+          el("small", { className: "rsvp-ed__help", text: hint }),
+          el("div", { className: "rsvp-ed__img-actions" }, [upBtn, rmBtn]),
+          linkBox,
+          extra ? el("div", { className: "rsvp-ed__img-extra" }, extra) : null,
+          file
+        ])
+      ]);
+      // Arrastrar y soltar sobre el bloque.
+      box.addEventListener("dragover", function (e) { e.preventDefault(); box.classList.add("is-drop"); });
+      box.addEventListener("dragleave", function () { box.classList.remove("is-drop"); });
+      box.addEventListener("drop", function (e) {
+        e.preventDefault();
+        box.classList.remove("is-drop");
+        take(e.dataTransfer.files[0]);
+      });
+      return box;
     }
 
     // ---------- Diseño y textos ----------
@@ -341,11 +462,12 @@
       return node;
     }
     var fid = 0;
-    function field(label, control, note) {
+    function field(label, control, note, help) {
       control.id = control.id || "rsvp-f" + (++fid);
       return el("div", { className: "field" }, [
         el("label", { for: control.id }, [label, note ? el("small", { text: " " + note }) : null]),
-        control
+        control,
+        help ? el("small", { className: "rsvp-ed__help", text: help }) : null
       ]);
     }
 
@@ -366,15 +488,13 @@
         field("Título", input(s.title, set("title"), { maxlength: 120 })),
         field("Mensaje de bienvenida", input(s.intro, set("intro"), { rows: 3, maxlength: 2000 })),
         el("div", { className: "form__row" }, [
-          field("Gracias (si viene)", input(s.thanks_yes, set("thanks_yes"), { rows: 2, maxlength: 600 })),
-          field("Gracias (si no viene)", input(s.thanks_no, set("thanks_no"), { rows: 2, maxlength: 600 }))
+          field("Gracias (si viene)", input(s.thanks_yes, set("thanks_yes"), { rows: 3, maxlength: 600 })),
+          field("Gracias (si no viene)", input(s.thanks_no, set("thanks_no"), { rows: 3, maxlength: 600 }))
         ]),
-        el("div", { className: "form__row" }, [
-          field("Fecha límite para responder", deadline, "(opcional; después se cierra solo)"),
-          el("label", { className: "check", style: "align-self:end" }, [showDetails, el("span", null, [
-            el("strong", { text: "Mostrar fecha y lugar" }), el("br"), el("small", { text: "Los de la ficha de la boda." })
-          ])])
-        ])
+        field("Fecha límite para responder", deadline, "(opcional)", "Después de esa fecha el formulario se cierra solo."),
+        el("label", { className: "check" }, [showDetails, el("span", null, [
+          el("strong", { text: "Mostrar fecha y lugar de la boda" }), el("br"), el("small", { text: "Se toman de la ficha de la boda." })
+        ])])
       ]));
 
       // Diseño
@@ -412,11 +532,29 @@
           el("div", { className: "field" }, [el("label", { text: "Color de acento" }), el("div", { className: "rsvp-ed__color" }, [color, resetColor])]),
           field("Tipografía de los títulos", font)
         ]),
-        el("div", { className: "form__row" }, [
-          field("Adorno", orn),
-          field("Imagen de portada", input(d.cover_url, function (v) { d.cover_url = v.trim(); }, { type: "url", maxlength: 600, placeholder: "https://… (foto de la pareja, opcional)" }))
-        ])
+        field("Adorno", orn)
       ]));
+
+      // Imágenes
+      var logoSize = el("select", null, Object.keys(RF.LOGO_SIZES).map(function (k) { return el("option", { value: k, text: RF.LOGO_SIZES[k] }); }));
+      logoSize.value = RF.LOGO_SIZES[d.logo_size] ? d.logo_size : "m";
+      logoSize.addEventListener("change", function () { d.logo_size = logoSize.value; changed(); });
+      var hideNames = el("input", { type: "checkbox" });
+      hideNames.checked = !!d.hide_names;
+      hideNames.addEventListener("change", function () { d.hide_names = hideNames.checked; changed(); });
+
+      // Va lo primero de la pestaña: es lo que más se busca.
+      main.insertBefore(el("fieldset", null, [
+        el("legend", { text: "Logo e imágenes" }),
+        imagePicker("logo_url", "logo", "Logo de la boda", "PNG con fondo transparente o SVG. Sale arriba, encima de los nombres.",
+          d.logo_url ? [
+            field("Tamaño del logo", logoSize),
+            el("label", { className: "check" }, [hideNames, el("span", null, [
+              el("strong", { text: "Ocultar los nombres" }), el("br"), el("small", { text: "Si el logo ya los lleva." })
+            ])])
+          ] : null),
+        imagePicker("cover_url", "portada", "Imagen de portada", "Foto horizontal de la pareja o del lugar. Sale arriba del todo.")
+      ]), main.firstChild);
 
       // Mensaje para enviar
       main.appendChild(el("fieldset", null, [

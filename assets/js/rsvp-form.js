@@ -27,6 +27,7 @@
     montserrat: { label: "Montserrat (moderna)", css: '"Montserrat", "Inter", sans-serif' }
   };
   var ORNAMENTS = { none: "Sin adorno", line: "Línea con corazón", frame: "Marco doble" };
+  var LOGO_SIZES = { s: "Pequeño", m: "Mediano", l: "Grande" };
 
   var TYPES = {
     short: "Respuesta corta", long: "Párrafo", choice: "Una opción", multi: "Varias opciones",
@@ -48,7 +49,7 @@
     thanks_no: "Gracias por avisarnos. ¡Te echaremos de menos!",
     show_details: true,
     invite_message: "¡Hola {nombre}! {pareja} se casan el {fecha} y nos encantaría contar contigo. Confirma tu asistencia aquí: {enlace}",
-    design: { theme: "clasico", accent: "", font: "", ornament: "line", cover_url: "" }
+    design: { theme: "clasico", accent: "", font: "", ornament: "line", cover_url: "", logo_url: "", logo_size: "m", hide_names: false }
   };
 
   function qid() { return "q_" + Math.random().toString(36).slice(2, 10); }
@@ -72,6 +73,8 @@
   }
 
   function hexOk(c) { return /^#[0-9a-f]{6}$/i.test(c || ""); }
+  // Imágenes (logo, portada): solo https, salvo el Supabase local de desarrollo.
+  function imageOk(url) { return /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/)\S+$/i.test(url || ""); }
   // Texto legible encima de un color: blanco u oscuro según su luminosidad.
   function onColor(hex) {
     var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -184,14 +187,22 @@
     applyTheme(root, s.design);
 
     var card = el("div", { className: "rf__card" });
-    var cover = /^https:\/\/\S+$/i.test(s.design.cover_url || "") ? el("img", { className: "rf__cover", src: s.design.cover_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null;
+    var cover = imageOk(s.design.cover_url) ? el("img", { className: "rf__cover", src: s.design.cover_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null;
     if (cover) cover.addEventListener("error", function () { cover.remove(); });
 
-    // Cabecera: nombres, fecha y lugar.
+    // Cabecera: logo, nombres, fecha y lugar.
     var names = coupleNames(w);
+    var hasLogo = imageOk(s.design.logo_url);
+    var logo = hasLogo ? el("img", {
+      className: "rf__logo rf__logo--" + (LOGO_SIZES[s.design.logo_size] ? s.design.logo_size : "m"),
+      src: s.design.logo_url, alt: s.design.hide_names ? "" : "Logo de la boda", referrerpolicy: "no-referrer"
+    }) : null;
+    if (logo) logo.addEventListener("error", function () { logo.remove(); });
     var head = el("header", { className: "rf__head" }, [
+      logo,
       el("p", { className: "rf__eyebrow", text: "Nos casamos" }),
-      el("h1", { className: "rf__names" }, names.length === 2
+      // Si el logo ya lleva los nombres, se ocultan (siguen ahí para lectores de pantalla).
+      el("h1", { className: "rf__names" + (hasLogo && s.design.hide_names ? " visually-hidden" : "") }, names.length === 2
         ? [names[0], el("span", { className: "rf__amp", text: " & " }), names[1]]
         : [names[0]]),
       ornament(s.design.ornament)
@@ -298,7 +309,7 @@
       }
       sync();
 
-      var submit = el("button", { type: "submit", className: "rf__submit", text: opts.preview ? "Enviar respuesta (vista previa)" : "Enviar respuesta" });
+      var submit = el("button", { type: "submit", className: "rf__submit", text: "Enviar respuesta" });
       form.appendChild(msg);
       form.appendChild(submit);
 
@@ -349,6 +360,8 @@
     THEMES: THEMES,
     FONTS: FONTS,
     ORNAMENTS: ORNAMENTS,
+    LOGO_SIZES: LOGO_SIZES,
+    imageOk: imageOk,
     TYPES: TYPES,
     MENUS: MENUS,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,

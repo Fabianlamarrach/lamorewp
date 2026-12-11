@@ -26,7 +26,9 @@
   var sb = auth.client;
   var el = ui.el;
 
-  var STAGE_W = 1000, STAGE_H = 625, MARGIN = 8;
+  // Medidas del salón en unidades del plano (las de la boda que se está viendo; ver setRoom).
+  var ROOM_W = 1000, ROOM_H = 625, ROOM_MIN = 250, ROOM_MAX = 3000;
+  var STAGE_W = ROOM_W, STAGE_H = ROOM_H, MARGIN = 8;
   var KINDS = {
     redonda: { label: "Mesa redonda", seats: 10 },
     rectangular: { label: "Mesa rectangular", seats: 12 },
@@ -51,6 +53,10 @@
   function lim(v, a, b) { return Math.min(b, Math.max(a, v)); }
   function meters(units) {
     return (units * CM / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
+  }
+  // Metros sin ceros de sobra (20 · 12,5 · 18,04), para las medidas del salón.
+  function metersShort(units) {
+    return (units * CM / 100).toLocaleString("es-ES", { maximumFractionDigits: 2 });
   }
   // Sillas en las cabeceras de una mesa rectangular (hacen falta al menos 3 plazas).
   // Con «ambas» y plazas impares solo cabe una, la izquierda: así los lados largos quedan iguales.
@@ -121,7 +127,7 @@
       return { minW: m, maxW: 320, minH: m, maxH: 320 };
     }
     if (t.kind === "rectangular") return { minW: perRow(t) * 26 + 16, maxW: 640, minH: Math.max(36, perHead(t) * 26 + 10), maxH: 200 };
-    return { minW: 40, maxW: 900, minH: 20, maxH: 560 };
+    return { minW: 40, maxW: STAGE_W - 2 * MARGIN, minH: 20, maxH: STAGE_H - 2 * MARGIN };
   }
 
   // t.w / t.h guardados por el superadmin; si no hay, el tamaño automático de siempre.
@@ -240,6 +246,16 @@
     x: { lo: "l", hi: "r", c: "cx", clo: "t", chi: "b", flo: "fl", fhi: "fr", fclo: "ft", fchi: "fb", mid: STAGE_W / 2, cross: STAGE_H, v: true },
     y: { lo: "t", hi: "b", c: "cy", clo: "l", chi: "r", flo: "ft", fhi: "fb", fclo: "fl", fchi: "fr", mid: STAGE_H / 2, cross: STAGE_W, v: false }
   };
+  // Cambia las medidas del salón con las que trabajan clamp, límites y guías.
+  function setRoom(w, h) {
+    STAGE_W = w; STAGE_H = h;
+    AX.x.mid = w / 2; AX.x.cross = h;
+    AX.y.mid = h / 2; AX.y.cross = w;
+  }
+  function roomSize(v, def) {
+    var n = Math.round(Number(v));
+    return Number.isFinite(n) && n >= ROOM_MIN && n <= ROOM_MAX ? n : def;
+  }
 
   // Elementos en la misma fila (o columna) que mv, sus vecinos a cada lado y los huecos entre ellos.
   function spacingCtx(mv, boxes, K) {
@@ -340,6 +356,11 @@
     var selGuest = null, selTable = null;
     var filter = "pending", query = "", tab = "invitados";
     var hasGroup = false; // la columna group_name existe (migración aplicada)
+    // Medidas del salón (plan_w / plan_h de la boda). Desde admin la boda llega sin ellas: se leen en load().
+    var roomW = roomSize(wedding.plan_w, ROOM_W), roomH = roomSize(wedding.plan_h, ROOM_H);
+    var hasRoom = wedding.plan_w != null; // las columnas existen (migración aplicada)
+    function useRoom() { setRoom(roomW, roomH); }
+    useRoom();
 
     function sides() {
       return {
@@ -376,11 +397,16 @@
       type: "button", className: "btn btn--sm btn--ghost plan__grid-btn", "aria-pressed": String(grid),
       title: "Mostrar una retícula y encajar los elementos en ella", text: "Retícula"
     });
-    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [gridBtn, printBtn])]);
+    // Medidas del salón: el superadmin las cambia; el resto solo las ve.
+    var roomBtn = el(admin ? "button" : "span", admin
+      ? { type: "button", className: "btn btn--sm btn--ghost plan__room-btn", title: "Cambiar las medidas del salón" }
+      : { className: "plan__room-size" });
+    var toolbar = el("div", { className: "plan__toolbar" }, [stats, el("div", { className: "plan__tools" }, [roomBtn, gridBtn, printBtn])]);
 
     var stage = el("div", { className: "plan__stage" });
     var gridLayer = el("div", { className: "plan__grid", "aria-hidden": "true" });
     var guideLayer = el("div", { className: "plan__guides", "aria-hidden": "true" });
+    var rulerLayer = el("div", { className: "plan__rulers", "aria-hidden": "true" });
     var floor = el("div", { className: "plan__floor", "aria-label": "Plano del salón" }, [stage]);
     var inspector = el("div", { className: "plan__inspector" });
     var hint = el("p", { className: "plan__hint", role: "status" });
@@ -432,7 +458,7 @@
         : "Arrastra las mesas para colocarlas y a los invitados hasta su silla (en móvil: toca al invitado y después la mesa). " +
           "Doble clic en una mesa (o «Editar mesa y sillas» en su ficha) para cambiarla, mover sus sillas y cambiar a los invitados de silla. " +
           "Al mover, las guías rosas alinean con los demás elementos (mantén Alt para moverlo libre) y se ve la distancia en metros a los vecinos, contando las sillas; con la mesa seleccionada, las flechas la mueven de 1 en 1 (Mayús: de 10 en 10). " +
-          (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción). " : "") +
+          (admin ? "Tira de las esquinas o lados de un elemento seleccionado para cambiar su tamaño (Mayús: mantener la proporción); con el botón «Salón» de arriba cambias las medidas del salón. " : "") +
           "Letras junto a la silla: ",
       el("b", { text: "V" }), " vegetariano · ", el("b", { text: "VG" }), " vegano · ", el("b", { text: "SG" }), " sin gluten · ",
       el("b", { text: "N" }), " infantil · ", el("b", { text: "!" }), " alergias."
@@ -458,7 +484,29 @@
       bulkGroup.hidden = !hasGroup;
     }
 
-    // ---------- Escala del salón ----------
+    // ---------- Medidas y escala del salón ----------
+    // Reglas en los bordes de arriba y de la izquierda: una marca por metro y el número cada 5 m.
+    function applyRoom() {
+      useRoom();
+      floor.style.aspectRatio = roomW + " / " + roomH;
+      stage.style.width = roomW + "px";
+      stage.style.height = roomH + "px";
+      var txt = metersShort(roomW) + " × " + metersShort(roomH) + " m";
+      roomBtn.textContent = "Salón " + txt;
+      roomBtn.hidden = admin && !hasRoom;
+      floor.setAttribute("aria-label", "Plano del salón, " + txt.replace("×", "por"));
+      rulerLayer.textContent = "";
+      var step = 500 / CM; // 5 m
+      [["x", roomW], ["y", roomH]].forEach(function (a) {
+        var bar = el("div", { className: "plan__ruler plan__ruler--" + a[0] });
+        for (var u = step; u < a[1] - step / 4; u += step) {
+          var n = el("span", { text: metersShort(u) + " m" });
+          n.style[a[0] === "x" ? "left" : "top"] = u + "px";
+          bar.appendChild(n);
+        }
+        rulerLayer.appendChild(bar);
+      });
+    }
     function rescale() {
       var w = floor.clientWidth;
       if (!w) return;
@@ -646,7 +694,9 @@
 
     function renderFloor() {
       stage.textContent = "";
+      applyRoom();
       if (grid) stage.appendChild(gridLayer);
+      stage.appendChild(rulerLayer);
       tables.forEach(function (t) { stage.appendChild(tableNode(t)); });
       stage.appendChild(guideLayer);
       restGuides();
@@ -846,9 +896,16 @@
         sb.from("wedding_tables").select("*").eq("wedding_id", wedding.id).order("created_at"),
         sb.from("wedding_guests").select("*").eq("wedding_id", wedding.id).order("created_at"),
         // ¿Está ya la columna de grupo? (si la migración aún no se ha aplicado, el plan funciona sin grupos)
-        sb.from("wedding_guests").select("group_name").limit(1)
+        sb.from("wedding_guests").select("group_name").limit(1),
+        // Medidas del salón (si la migración aún no se ha aplicado, el de siempre: 20 x 12,5 m)
+        sb.from("weddings").select("plan_w, plan_h").eq("id", wedding.id).maybeSingle()
       ]).then(function (res) {
         if (res[0].error || res[1].error) return toast(auth.friendly(res[0].error || res[1].error), true);
+        hasRoom = !res[3].error && !!res[3].data;
+        if (hasRoom) {
+          roomW = roomSize(res[3].data.plan_w, ROOM_W);
+          roomH = roomSize(res[3].data.plan_h, ROOM_H);
+        }
         tables = res[0].data;
         guests = confirmedOnly(res[1].data);
         hasGroup = !res[2].error;
@@ -898,6 +955,7 @@
           ? "Mesa " + (tables.filter(isTable).length + 1)
           : count ? k.label + " " + (count + 1) : k.label
       };
+      useRoom();
       var c = clamp(row, 140 + (n % 5) * 180, 130 + (Math.floor(n / 5) % 3) * 180);
       row.x = c.x; row.y = c.y;
       sb.from("wedding_tables").insert(row).select().single().then(function (r) {
@@ -1041,6 +1099,7 @@
     function openEditor(id) {
       var t = byId(tables, id);
       if (!dlg || !t) return;
+      closeRoom();
       var d = Object.assign({}, t);
       var occ = [];
       if (isTable(t)) {
@@ -1390,6 +1449,7 @@
         if (d.w !== t.w) patch.w = d.w ? lim(d.w, L.minW, L.maxW) : null;
         if (f.h && d.h !== t.h) patch.h = d.h ? lim(d.h, L.minH, L.maxH) : null;
       }
+      useRoom();
       var c = clamp(Object.assign({}, t, patch), t.x, t.y);
       if (c.x !== t.x || c.y !== t.y) { patch.x = c.x; patch.y = c.y; }
 
@@ -1427,14 +1487,129 @@
     if (dlg) {
       // Esc o clic fuera de la ventana (pulsado y soltado fuera): cerrar sin guardar.
       var downOutside = false;
-      dlg.addEventListener("cancel", function (e) { e.preventDefault(); closeEditor(); });
+      dlg.addEventListener("cancel", function (e) { e.preventDefault(); closeEditor(); closeRoom(); });
       dlg.addEventListener("pointerdown", function (e) { downOutside = e.target === dlg; });
-      dlg.addEventListener("click", function (e) { if (e.target === dlg && downOutside) closeEditor(); });
+      dlg.addEventListener("click", function (e) { if (e.target === dlg && downOutside) { closeEditor(); closeRoom(); } });
     }
     // La mesa de la ventana se vuelve a encajar si cambia el tamaño del recuadro.
     var editorRO = window.ResizeObserver ? new ResizeObserver(function () {
       if (ed && !ed.drag && ed.f.floor) drawEditorTable(occView());
     }) : null;
+
+    // ---------- Ventana «Medidas del salón» (superadmin) ----------
+    // Ancho y largo en metros. El salón no puede quedar más pequeño que el elemento más grande
+    // (con sus sillas); al achicarlo, los elementos que se salen se meten dentro.
+    function roomMinimum() {
+      useRoom();
+      var w = ROOM_MIN, h = ROOM_MIN;
+      tables.forEach(function (t) {
+        var f = footprint(t);
+        w = Math.max(w, Math.ceil(f.l + f.r + 2 * MARGIN));
+        h = Math.max(h, Math.ceil(f.t + f.b + 2 * MARGIN));
+      });
+      return { w: w, h: h };
+    }
+    function openRoom() {
+      if (!dlg || !admin) return;
+      closeEditor();
+      var min = roomMinimum();
+      var toM = function (u) { return Math.round(u * CM) / 100; };
+      var mk = function (v, lo) { return el("input", { type: "number", min: toM(lo), max: toM(ROOM_MAX), step: 0.1, value: toM(v), inputmode: "decimal" }); };
+      var iw = mk(roomW, min.w), ih = mk(roomH, min.h);
+      var note = el("p", { className: "plan__card-sub", text:
+        "Ancho: de izquierda a derecha en el plano. Largo: de arriba abajo. Entre 5 y 60 m" +
+        (min.w > ROOM_MIN || min.h > ROOM_MIN ? "; con las mesas actuales, al menos " + metersShort(min.w) + " × " + metersShort(min.h) + " m." : ".") });
+      var preview = el("p", { className: "plan__dlg-warn", role: "status" });
+      var form = el("form", { className: "plan__dlg", novalidate: true }, [
+        el("div", { className: "plan__dlg-head" }, [
+          el("div", null, [el("h3", { id: "plan-room-title", text: "Medidas del salón" }),
+            el("p", { className: "plan__card-sub", text: "El suelo de madera del plano, a escala." })]),
+          el("button", { type: "button", className: "plan__close", "data-dlg-close": "1", "aria-label": "Cerrar sin guardar", text: "×" })
+        ]),
+        el("div", { className: "plan__dlg-body" }, [
+          el("div", { className: "plan__dlg-fields" }, [
+            el("div", { className: "plan__card-row" }, [field("Ancho (m)", iw), field("Largo (m)", ih)]),
+            note,
+            preview
+          ])
+        ]),
+        el("div", { className: "plan__dlg-actions" }, [
+          el("button", { type: "button", className: "plan__link", "data-room-default": "1", text: "Volver a 20 × 12,5 m" }),
+          el("span", { className: "plan__dlg-spacer" }),
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-dlg-close": "1", text: "Cancelar" }),
+          el("button", { type: "submit", className: "btn btn--sm", text: "Guardar" })
+        ])
+      ]);
+      function units(input) { return Math.round(Number(String(input.value).replace(",", ".")) * 100 / CM); }
+      function check() {
+        var w = units(iw), h = units(ih), msg = "";
+        if (!(w >= min.w) || !(h >= min.h)) msg = "Como mínimo " + metersShort(min.w) + " × " + metersShort(min.h) + " m.";
+        else if (w > ROOM_MAX || h > ROOM_MAX) msg = "Como máximo 60 × 60 m.";
+        else if (w < roomW || h < roomH) {
+          var out = tables.filter(function (t) {
+            var f = footprint(t);
+            return t.x + f.r + MARGIN > w || t.y + f.b + MARGIN > h;
+          }).length;
+          if (out) msg = out + (out === 1 ? " elemento queda fuera y se moverá" : " elementos quedan fuera y se moverán") + " hacia dentro.";
+        }
+        preview.textContent = msg;
+        preview.hidden = !msg;
+        return { w: w, h: h, ok: w >= min.w && h >= min.h && w <= ROOM_MAX && h <= ROOM_MAX };
+      }
+      [iw, ih].forEach(function (i) { i.addEventListener("input", check); });
+      form.addEventListener("click", function (e) {
+        if (e.target.closest("[data-dlg-close]")) return closeRoom();
+        if (e.target.closest("[data-room-default]")) { iw.value = toM(ROOM_W); ih.value = toM(ROOM_H); check(); }
+      });
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var v = check();
+        if (!v.ok) return (v.w >= min.w && v.w <= ROOM_MAX ? ih : iw).focus();
+        closeRoom();
+        saveRoom(v.w, v.h);
+      });
+      dlg.className = "plan__dialog plan__dialog--small";
+      dlg.setAttribute("aria-labelledby", "plan-room-title");
+      dlg.textContent = "";
+      dlg.appendChild(form);
+      roomOpen = true;
+      check();
+      dlg.showModal();
+      iw.select();
+    }
+    var roomOpen = false;
+    function closeRoom() {
+      if (!roomOpen) return;
+      roomOpen = false;
+      if (dlg.open) dlg.close();
+      dlg.textContent = "";
+    }
+    function saveRoom(w, h) {
+      if (w === roomW && h === roomH) return;
+      roomW = w; roomH = h;
+      wedding.plan_w = w; wedding.plan_h = h;
+      useRoom();
+      // Lo que se sale del salón nuevo, hacia dentro.
+      var moved = tables.filter(function (t) {
+        var c = clamp(t, t.x, t.y);
+        if (c.x === t.x && c.y === t.y) return false;
+        t.x = c.x; t.y = c.y;
+        return true;
+      });
+      render();
+      sb.from("weddings").update({ plan_w: w, plan_h: h }).eq("id", wedding.id).then(function (r) {
+        if (r.error) return fail(r.error);
+        return Promise.all(moved.map(function (t) {
+          return sb.from("wedding_tables").update({ x: t.x, y: t.y }).eq("id", t.id);
+        })).then(function (rs) {
+          var bad = rs.filter(function (x) { return x.error; })[0];
+          if (bad) return fail(bad.error);
+          toast("Salón de " + metersShort(w) + " × " + metersShort(h) + " m guardado." +
+            (moved.length ? " " + moved.length + (moved.length === 1 ? " elemento movido" : " elementos movidos") + " hacia dentro." : ""));
+        });
+      });
+    }
+    if (admin) roomBtn.addEventListener("click", openRoom);
 
     // Arrastrar invitados (escritorio): desde la bandeja o desde una silla ocupada.
     root.addEventListener("dragstart", function (e) {
@@ -1503,6 +1678,7 @@
       var node = e.target.closest("[data-table]");
       if (!node || e.target.closest(".pseat.is-taken")) return;
       var t = byId(tables, node.getAttribute("data-table"));
+      useRoom();
       var scale = floor.clientWidth / STAGE_W;
       var handle = admin && e.target.closest("[data-handle]");
       drag = { t: t, node: node, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, w: t.w, h: t.h, scale: scale, moved: false, target: e.target };
@@ -1605,6 +1781,7 @@
         e.preventDefault();
         var t = byId(tables, node.getAttribute("data-table")), a = ARROWS[e.key];
         if (!t) return;
+        useRoom();
         if (!nudged || nudged.t !== t) { saveNudge(); nudged = { t: t, x: t.x, y: t.y }; }
         var nx = t.x, ny = t.y;
         if (grid && !e.shiftKey) {
@@ -1637,7 +1814,12 @@
     load();
 
     return {
-      setWedding: function (w) { wedding = w; fillSideSelects(); render(); },
+      setWedding: function (w) {
+        wedding = w;
+        if (w.plan_w != null) { roomW = roomSize(w.plan_w, roomW); roomH = roomSize(w.plan_h, roomH); }
+        fillSideSelects();
+        render();
+      },
       reload: load
     };
   }

@@ -1014,6 +1014,31 @@ p { margin: 0 0 1em; }
 .plan__guide.is-gap.is-v::after { bottom: 0; }
 .plan__grid-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
 
+/* Medidas del salón: reglas en los bordes (marca cada metro, número cada 5 m) */
+.plan__room-size { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan__room-btn { font-variant-numeric: tabular-nums; }
+.plan__rulers { position: absolute; inset: 0; pointer-events: none; z-index: 1; --rl: rgba(255, 255, 255, .55); --gl: calc(1px * var(--inv, 1)); }
+.plan__ruler { position: absolute; left: 0; top: 0; }
+.plan__ruler--x {
+  right: 0; height: calc(12px * var(--inv, 1));
+  background:
+    linear-gradient(to right, var(--rl) var(--gl), transparent 0) 0 0 / 50px calc(5px * var(--inv, 1)) repeat-x,
+    linear-gradient(to right, var(--rl) var(--gl), transparent 0) 0 0 / 250px 100% repeat-x;
+}
+.plan__ruler--y {
+  bottom: 0; width: calc(12px * var(--inv, 1));
+  background:
+    linear-gradient(to bottom, var(--rl) var(--gl), transparent 0) 0 0 / calc(5px * var(--inv, 1)) 50px repeat-y,
+    linear-gradient(to bottom, var(--rl) var(--gl), transparent 0) 0 0 / 100% 250px repeat-y;
+}
+.plan__ruler span {
+  position: absolute; white-space: nowrap; color: rgba(255, 255, 255, .85);
+  font-size: calc(10px * var(--inv, 1)); line-height: 1; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 calc(3px * var(--inv, 1)) rgba(40, 22, 10, .6);
+}
+.plan__ruler--x span { top: calc(14px * var(--inv, 1)); transform: translateX(-50%); }
+.plan__ruler--y span { left: calc(14px * var(--inv, 1)); transform: translateY(-50%); }
+
 /* Distancia entre mesas: cota blanca con la medida en metros */
 .plan__guide.is-measure { background: rgba(255, 255, 255, .95); box-shadow: 0 0 calc(2px * var(--inv, 1)) rgba(0, 0, 0, .45); }
 .plan__guide.is-measure::before, .plan__guide.is-measure::after { content: ""; position: absolute; background: inherit; }
