@@ -697,10 +697,25 @@
 
     var title = el("input", { id: id + "-title", type: "text", maxlength: 200, required: true, placeholder: "Ej.: reservar autobús de invitados" });
     var due = el("input", { id: id + "-due", type: "date" });
-    var form = el("form", { className: "form tasks__form", novalidate: true }, [
+    var cancel = el("button", { type: "button", className: "btn btn--ghost", text: "Cancelar" });
+    var form = el("form", { className: "form tasks__form", novalidate: true, hidden: true }, [
       el("div", { className: "tasks__add" }, [field("Nueva tarea", title), field("Fecha límite", due),
-        el("div", { className: "tasks__submit" }, [el("button", { className: "btn", type: "submit", text: "Añadir" })])])
+        el("div", { className: "tasks__submit" }, [el("button", { className: "btn", type: "submit", text: "Añadir" }), cancel])])
     ]);
+    // El botón y el formulario van arriba: añadir una tarea no obliga a bajar hasta el final de la lista.
+    var add = el("button", { type: "button", className: "btn btn--sm", text: "+ Nueva tarea", "aria-expanded": "false" });
+    var head = el("div", { className: "tasks__head" }, [progress, add]);
+
+    function toggleForm(open) {
+      form.hidden = !open;
+      add.hidden = open;
+      add.setAttribute("aria-expanded", String(open));
+      if (open) title.focus();
+      else { form.reset(); setError(title, ""); }
+    }
+    add.addEventListener("click", function () { toggleForm(true); });
+    cancel.addEventListener("click", function () { toggleForm(false); add.focus(); });
+    form.addEventListener("keydown", function (e) { if (e.key === "Escape") { toggleForm(false); add.focus(); } });
 
     function sorted() {
       return list.slice().sort(function (a, b) {
@@ -792,12 +807,13 @@
         btn.disabled = false;
         if (r.error) return fail(r);
         form.reset();
+        title.focus(); // el formulario sigue abierto para añadir varias seguidas
         load();
       });
     });
 
     container.textContent = "";
-    [msg, progress, meter, ul, empty, seed, form].forEach(function (n) { container.appendChild(n); });
+    [msg, head, form, meter, ul, empty, seed].forEach(function (n) { container.appendChild(n); });
     load();
 
     return { setWedding: function (w) { wedding = w; } };
