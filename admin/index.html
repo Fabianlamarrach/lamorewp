@@ -292,6 +292,7 @@
               <p id="d-account" class="detail-head__account"></p>
             </div>
             <div class="detail-actions">
+              <button type="button" class="btn btn--ghost" id="d-guests-upload" disabled>Subir invitados</button>
               <button type="button" class="btn" id="d-share" aria-expanded="false" aria-controls="share-box">Compartir progreso</button>
               <button type="button" class="btn btn--danger" id="d-delete" hidden>Eliminar boda</button>
             </div>
@@ -347,6 +348,7 @@
             <button class="tabs__tab" type="button" role="tab" id="dtab-mesas" aria-controls="dpanel-mesas" aria-selected="false">Mesas</button>
             <button class="tabs__tab" type="button" role="tab" id="dtab-tareas" aria-controls="dpanel-tareas" aria-selected="false">Tareas</button>
             <button class="tabs__tab" type="button" role="tab" id="dtab-presupuesto" aria-controls="dpanel-presupuesto" aria-selected="false">Presupuesto</button>
+            <button class="tabs__tab" type="button" role="tab" id="dtab-invitados" aria-controls="dpanel-invitados" aria-selected="false" hidden>Invitados</button>
           </div>
 
           <div id="dpanel-datos" role="tabpanel" aria-labelledby="dtab-datos">
@@ -384,6 +386,11 @@
             <h2>Presupuesto</h2>
             <div id="d-budget"></div>
           </section>
+
+          <section class="panel" id="dpanel-invitados" role="tabpanel" aria-labelledby="dtab-invitados" hidden>
+            <h2>Invitados</h2>
+            <div id="d-guests"></div>
+          </section>
         </section>
       </main>
     </div>
@@ -393,6 +400,7 @@
   <script src="../assets/js/session.js"></script>
   <script src="../assets/js/wedding-ui.js"></script>
   <script src="../assets/js/seating-plan.js"></script>
+  <script src="../assets/js/guests.js"></script>
   <script src="../assets/js/admin.js"></script>
 </body>
 </html>

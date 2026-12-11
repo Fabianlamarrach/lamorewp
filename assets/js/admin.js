@@ -426,14 +426,30 @@
   var notesForm = $("notes-form");
   var current = null; // { id, wedding }
 
+  var DETAIL_TABS = ["datos", "mesas", "tareas", "presupuesto", "invitados"];
   function selectDetailTab(name) {
-    ["datos", "mesas", "tareas", "presupuesto"].forEach(function (t) {
+    DETAIL_TABS.forEach(function (t) {
       $("dtab-" + t).setAttribute("aria-selected", String(t === name));
       $("dpanel-" + t).hidden = t !== name;
     });
   }
-  ["datos", "mesas", "tareas", "presupuesto"].forEach(function (t) {
-    $("dtab-" + t).addEventListener("click", function () { selectDetailTab(t); });
+  DETAIL_TABS.forEach(function (t) {
+    $("dtab-" + t).addEventListener("click", function () {
+      selectDetailTab(t);
+      // Lo que se cambie en el plan de mesas (mesa, asistencia…) se ve al volver a la lista, y al revés.
+      if (t === "invitados" && current && current.guestList) current.guestList.reload();
+      if (t === "mesas" && current && current.plan) current.plan.reload();
+    });
+  });
+
+  // La pestaña «Invitados» aparece en cuanto la boda tiene invitados (subidos o añadidos en el plan).
+  // Si está abierta no se esconde (p. ej. tras vaciar la lista o si el archivo no se pudo leer).
+  function showGuestsTab(has) {
+    $("dtab-invitados").hidden = !has && $("dtab-invitados").getAttribute("aria-selected") !== "true";
+  }
+
+  $("d-guests-upload").addEventListener("click", function () {
+    if (current && current.guestList) current.guestList.pickFile();
   });
 
   function detailStat(label, value, sub, warn) {
@@ -478,7 +494,8 @@
     [
       detailStat("Fecha", w.wedding_date ? ui.fmtDate(w.wedding_date, true) : "Sin fecha",
         (w.ceremony_time ? String(w.ceremony_time).slice(0, 5) + " h · " : "") + whenText(w.wedding_date)),
-      detailStat("Invitados", w.guests_estimated != null ? String(w.guests_estimated) : "—"),
+      detailStat("Invitados", w.guests_estimated != null ? String(w.guests_estimated) : "—",
+        current.guests && current.guests.length ? current.guests.length + " en la lista" : null),
       detailStat("Tareas", total ? done + " / " + total : "—", late ? late + (late === 1 ? " atrasada" : " atrasadas") : total ? "al día" : "sin checklist", late > 0),
       detailStat("Presupuesto", ui.fmtMoney(w.budget_total, true),
         "previsto " + ui.fmtMoney(forecast, true) + " · pagado " + ui.fmtMoney(paid, true), over)
@@ -486,9 +503,11 @@
   }
 
   function showDetail(id) {
-    current = { id: id, wedding: null, tasks: null, items: null };
+    current = { id: id, wedding: null, tasks: null, items: null, guests: null, guestList: null, plan: null };
     $("d-names").textContent = "Cargando…";
-    ["d-meta", "d-account", "d-stats", "d-form", "d-budget", "d-tasks", "d-plan"].forEach(function (k) { $(k).textContent = ""; });
+    ["d-meta", "d-account", "d-stats", "d-form", "d-budget", "d-tasks", "d-plan", "d-guests"].forEach(function (k) { $(k).textContent = ""; });
+    $("dtab-invitados").hidden = true;
+    $("d-guests-upload").disabled = true;
     $("d-delete").hidden = true;
     toggleShareBox(false);
     loadShare(id);
@@ -523,7 +542,21 @@
       var tasks = ui.tasks($("d-tasks"), w, {
         onChange: function (list) { current.tasks = list; renderDetail(); }
       });
-      var plan = window.LAmore.seating.plan($("d-plan"), w, { admin: true });
+      var plan = current.plan = window.LAmore.seating.plan($("d-plan"), w, { admin: true });
+      var guestList = current.guestList = window.LAmore.guests.list($("d-guests"), w, {
+        onChange: function (list) {
+          if (!current || current.id !== id) return;
+          current.guests = list;
+          showGuestsTab(list.length > 0);
+          renderDetail();
+        },
+        onStart: function () {
+          $("dtab-invitados").hidden = false;
+          selectDetailTab("invitados");
+        },
+        onImported: function () { plan.reload(); }
+      });
+      $("d-guests-upload").disabled = false;
       ui.weddingForm($("d-form"), w, {
         admin: true,
         planners: planners(),
@@ -536,6 +569,7 @@
           budget.setWedding(current.wedding);
           tasks.setWedding(current.wedding);
           plan.setWedding(current.wedding);
+          guestList.setWedding(current.wedding);
           renderDetail();
         }
       });

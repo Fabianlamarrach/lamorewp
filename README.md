@@ -17,6 +17,7 @@ Sitio estático (HTML + CSS + JS, sin build). Usuarios y datos en Supabase (supa
 - `assets/js/session.js` — cliente Supabase, sesión y roles (`window.LAmore.auth`); se carga antes que `layout.js`
 - `assets/js/wedding-ui.js` — formulario de boda, presupuesto por partidas y checklist de tareas, compartidos por los dos paneles
 - `assets/js/seating-plan.js` — plan de mesas interactivo de cada boda, con el salón visto desde arriba y una bandeja de invitados agrupados por familia (pestaña «Mesas» del admin y sección del panel de pareja). Al mover un elemento salen guías de alineación tipo Photoshop (bordes, centros, centro del salón y separaciones iguales; Alt para moverlo libre), hay una retícula opcional y las flechas lo mueven de 1 en 1. Al mover o seleccionar una mesa se ve la distancia en metros a sus vecinas, contando las sillas (escala 1 unidad = 2 cm, salón de 20 x 12,5 m). Las mesas rectangulares pueden llevar silla en la cabecera izquierda, en la derecha o en ambas (con plazas impares, solo una). El superadmin puede además cambiar el tamaño de mesas, pista, barra… con tiradores o desde la ficha
+- `assets/js/guests.js` — lista de invitados de cada boda (admin): botón *Subir invitados* que lee un Excel (.xlsx, .xls), .ods o .csv, reconoce las columnas por su encabezado (Nombre, Apellidos, Número de teléfono, Edad, Correo, Grupo/Familia, De parte de, Asistencia, Menú, Alergias, Notas), no repite nombres que ya estén y, al terminar, abre la pestaña *Invitados* con la tabla, búsqueda, totales por asistencia y plantilla CSV descargable. Los Excel se leen con SheetJS, que solo se descarga al subir uno
 - `assets/js/share.js` — lógica de `compartir.html`
 - `assets/js/auth.js` — formularios de login y registro
 - `assets/js/panel.js` / `assets/js/admin.js` — lógica de cada panel
@@ -31,7 +32,7 @@ Auth y datos en Supabase (proyecto del cliente). El esquema está en `supabase/m
 | `weddings` | la boda: nombres, contacto, fecha y hora, tipo de ceremonia, lugar de ceremonia y banquete, ciudad, invitados, presupuesto total, planner y **estado** (consulta → presupuestada → confirmada → celebrada / cancelada). `owner_id` vacío = creada por el equipo, pendiente de que la pareja se registre |
 | `wedding_tasks` | checklist de tareas de cada boda, con fecha límite |
 | `wedding_tables` | plan de mesas: mesas (redonda / rectangular, con plazas) y elementos del salón (pista, barra, música, entrada) con su posición en el plano y su tamaño (`w`, `h`; vacío = automático, solo lo cambia el superadmin) y, en las rectangulares, en qué cabeceras hay silla (`head_side`) |
-| `wedding_guests` | invitados: grupo / familia, lado de la pareja, asistencia, menú especial, notas y mesa + silla asignadas |
+| `wedding_guests` | invitados: grupo / familia, lado de la pareja, teléfono, correo, edad, asistencia, menú especial, notas y mesa + silla asignadas (teléfono y correo no salen en el enlace mágico) |
 | `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), cuenta bancaria del proveedor (IBAN, a dónde transferir), estimado, real, pagado, fecha de pago |
 | `wedding_share_links` | enlace mágico de cada boda: token aleatorio, qué se comparte (presupuesto, mesas) y cuántas veces lo han abierto. Solo superadmin |
 | `wedding_notes` | notas internas del equipo sobre cada boda (la pareja no las ve) |

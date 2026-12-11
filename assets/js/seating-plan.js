@@ -1166,7 +1166,8 @@
     load();
 
     return {
-      setWedding: function (w) { wedding = w; fillSideSelects(); render(); }
+      setWedding: function (w) { wedding = w; fillSideSelects(); render(); },
+      reload: load
     };
   }
 

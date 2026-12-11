@@ -1201,3 +1201,12 @@ p { margin: 0 0 1em; }
   body.printing-plan .plan__print h4 { margin: 0 0 4px; font-size: 12pt; }
   body.printing-plan .plan__print ol { margin: 0; padding-left: 1.4em; }
 }
+
+/* ---------- Lista de invitados (pestaña «Invitados» del admin) ---------- */
+.guest-toolbar { align-items: flex-end; }
+.guest-toolbar__actions { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 2px; }
+.guest-table td { vertical-align: top; }
+.guest-table__notes { max-width: 260px; color: var(--muted); font-size: .9rem; }
+.badge--rsvp-confirmado { background: #eaf5ee; color: #24663b; }
+.badge--rsvp-pendiente { background: #fff4e5; color: #8a5a12; }
+.badge--rsvp-rechazado { background: #f2f0ef; color: #7d7472; }
