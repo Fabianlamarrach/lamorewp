@@ -9,6 +9,8 @@
    - Invitados: se arrastran a una mesa o a una silla concreta
      (en móvil: tocar invitado y después mesa o silla).
    - Al tocar una mesa o un invitado se abre su ficha flotante.
+   - Elementos: además de mesas, pista, barra, música y entrada, decoración para vestir el
+     plano (plantas, zona lounge, buffet, mesas de cóctel y photocall), dibujada en el CSS.
    - Girar: tirador redondo encima de la selección (clic = 90°; arrastrando,
      de 15 en 15°), botón «Girar 90°» de la ficha o tecla R. wedding_tables.rot.
    - Varias mesas a la vez: Mayús / Ctrl / ⌘ + clic, un recuadro sobre el
@@ -50,7 +52,13 @@
     pista: { label: "Pista de baile", w: 220, h: 150 },
     barra: { label: "Barra", w: 180, h: 44 },
     escenario: { label: "Música / DJ", w: 130, h: 70 },
-    entrada: { label: "Entrada", w: 120, h: 28 }
+    entrada: { label: "Entrada", w: 120, h: 28 },
+    // Decoración y zonas
+    planta: { label: "Planta", w: 46, h: 46 },
+    lounge: { label: "Zona lounge", w: 210, h: 140 },
+    buffet: { label: "Buffet", w: 240, h: 50 },
+    coctel: { label: "Mesa de cóctel", w: 40, h: 40 },
+    photocall: { label: "Photocall", w: 150, h: 82 }
   };
   var MENUS = {
     normal: ["Menú normal", ""], vegetariano: ["Vegetariano", "V"], vegano: ["Vegano", "VG"],
@@ -178,7 +186,7 @@
       return { minW: m, maxW: 320, minH: m, maxH: 320 };
     }
     if (t.kind === "rectangular") return { minW: perRow(t) * 26 + 16, maxW: 640, minH: Math.max(36, perHead(t) * 26 + 10), maxH: 200 };
-    return { minW: 40, maxW: STAGE_W - 2 * MARGIN, minH: 20, maxH: STAGE_H - 2 * MARGIN };
+    return { minW: 24, maxW: STAGE_W - 2 * MARGIN, minH: 20, maxH: STAGE_H - 2 * MARGIN };
   }
 
   // t.w / t.h guardados por el superadmin; si no hay, el tamaño automático de siempre.
@@ -776,6 +784,7 @@
         var plate = el("span", { className: "pplate" + (who(i) ? " is-set" : ""), "aria-hidden": "true" });
         plate.style.left = s.w / 2 + p.x + "px";
         plate.style.top = s.h / 2 + p.y + "px";
+        plate.style.setProperty("--r", seatPos(t, i).rot + "deg"); // cubiertos y copa, de cara a su silla
         node.appendChild(plate);
       }
       // Flores: cada arreglo, recortado, en su sitio sobre el mantel. Si alguno tapa el centro,
