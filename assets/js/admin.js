@@ -6,7 +6,8 @@
      #nueva        alta de una boda (con o sin cuenta de pareja)
      #historial    bodas celebradas y canceladas
      #usuarios     roles y cuentas
-     #boda=<id>    detalle: datos, notas internas, timing, tareas, presupuesto y
+     #boda=<novios>[/<pestaña>[/<subpestaña>]]  (p. ej. #boda=ana-y-luis/mesas)
+                   detalle: datos, notas internas, timing, tareas, presupuesto y
                    enlace mágico para compartir el progreso con la pareja
    Los datos de usuario se pintan con textContent, nunca con innerHTML.
    ========================================================== */
@@ -42,6 +43,41 @@
   function whenText(dateStr) {
     var days = ui.daysUntil(dateStr);
     return days == null ? "" : days > 1 ? "en " + days + " días" : days === 1 ? "mañana" : days === 0 ? "¡hoy!" : "hace " + -days + " días";
+  }
+
+  // ---------- Dirección de una boda ----------
+  // En la dirección la boda va con el nombre de los novios (#boda=ana-y-luis), no con su id.
+  // Si dos bodas comparten nombre, cada una añade el principio de su id. El id completo sigue valiendo.
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function slugify(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  }
+  function baseKey(w) {
+    return [w.partner1_name, w.partner2_name].map(slugify).filter(Boolean).join("-y-");
+  }
+  function weddingKey(w) {
+    var k = baseKey(w);
+    if (!k || UUID.test(k)) return w.id;
+    var dup = weddings.some(function (o) { return o.id !== w.id && baseKey(o) === k; });
+    return dup ? k + "-" + w.id.slice(0, 4) : k;
+  }
+  // Solo las bodas de la lista llevan nombre en la dirección: son las que se pueden volver a encontrar por él.
+  function bodaHref(id) {
+    var w = weddings.filter(function (o) { return o.id === id; })[0];
+    return "#boda=" + (w ? weddingKey(w) : id);
+  }
+  // { key, tab, sub } si la dirección es la de una boda.
+  function parseBoda() {
+    var m = location.hash.match(/^#boda=([^\/]+)(?:\/([a-z]*))?(?:\/([a-z]*))?\/?$/i);
+    if (!m) return null;
+    var key = m[1];
+    try { key = decodeURIComponent(key); } catch (e) { /* se queda tal cual */ }
+    return { key: key.toLowerCase(), tab: (m[2] || "").toLowerCase(), sub: (m[3] || "").toLowerCase() };
+  }
+  function idFromKey(key) {
+    if (UUID.test(key)) return key;
+    var w = weddings.filter(function (o) { return weddingKey(o) === key; })[0];
+    return w ? w.id : null;
   }
 
   // ---------- Carga ----------
@@ -99,7 +135,7 @@
     var ul = $("upcoming-list");
     ul.textContent = "";
     upcoming.forEach(function (w) {
-      ul.appendChild(miniItem("#boda=" + w.id, ui.coupleName(w),
+      ul.appendChild(miniItem(bodaHref(w.id), ui.coupleName(w),
         ui.fmtDate(w.wedding_date) + " · " + whenText(w.wedding_date) + (w.venue ? " · " + w.venue : ""), ui.statusBadge(w.status)));
     });
     $("upcoming-empty").hidden = upcoming.length > 0;
@@ -110,7 +146,7 @@
     var ol = $("overdue-list");
     ol.textContent = "";
     late.forEach(function (t) {
-      ol.appendChild(miniItem("#boda=" + t.wedding_id, t.title,
+      ol.appendChild(miniItem(bodaHref(t.wedding_id), t.title,
         ui.coupleName(byId[t.wedding_id]) + " · vencía " + ui.fmtDate(t.due_date)));
     });
     $("overdue-empty").hidden = late.length > 0;
@@ -125,7 +161,7 @@
     });
     var al = $("attention-list");
     al.textContent = "";
-    attention.slice(0, 8).forEach(function (a) { al.appendChild(miniItem("#boda=" + a[0].id, ui.coupleName(a[0]), a[1])); });
+    attention.slice(0, 8).forEach(function (a) { al.appendChild(miniItem(bodaHref(a[0].id), ui.coupleName(a[0]), a[1])); });
     $("attention-box").hidden = attention.length === 0;
   }
 
@@ -144,7 +180,7 @@
     var over = w.budget_total != null && Number(w.actual_total) > Number(w.budget_total);
     var bar = el("div", { className: "meter meter--thin" }, [el("span")]);
     bar.firstChild.style.width = taskPct + "%";
-    return el("a", { className: "wcard", href: "#boda=" + w.id }, [
+    return el("a", { className: "wcard", href: bodaHref(w.id) }, [
       el("div", { className: "wcard__top" }, [
         ui.statusBadge(w.status),
         !w.owner_id ? el("span", { className: "badge badge--pending", text: "Sin cuenta" }) : null,
@@ -222,7 +258,7 @@
         el("small", { text: w.item_count ? "pagado " + ui.fmtMoney(w.paid_total, true) : "sin partidas" })
       ]),
       el("td", null, [ui.statusBadge(w.status)]),
-      el("td", { className: "data-table__actions" }, [el("a", { className: "btn btn--sm", href: "#boda=" + w.id, text: "Ver" })])
+      el("td", { className: "data-table__actions" }, [el("a", { className: "btn btn--sm", href: bodaHref(w.id), text: "Ver" })])
     ]);
   }
 
@@ -302,7 +338,7 @@
       box.appendChild(document.createTextNode(account
         ? "Ya existe una cuenta con ese correo" + (account.role === ROLES.SUPERADMIN ? " (es del equipo)." : ", y su boda ya está creada. ")
         : "Ya hay una boda pendiente con ese correo. "));
-      if (existing) box.appendChild(el("a", { href: "#boda=" + existing.id, text: "Ver la boda de " + ui.coupleName(existing) }));
+      if (existing) box.appendChild(el("a", { href: bodaHref(existing.id), text: "Ver la boda de " + ui.coupleName(existing) }));
       box.className = "form__message is-visible form__message--error";
       box.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
@@ -345,7 +381,8 @@
           ? ["Boda creada, pero algo no se guardó: " + auth.friendly(failed[0].error), false]
           : ["Boda de " + ui.coupleName(w) + " creada. Cuando se registren con " + email + " verán su panel.", true];
         resetNewForm();
-        location.hash = "#boda=" + w.id;
+        // Con la lista al día, la dirección de la boda nueva ya lleva el nombre de los novios.
+        return reload().then(function () { location.hash = bodaHref(w.id); });
       });
     }).catch(function (err) {
       ui.showMessage(box, auth.friendly(err), false);
@@ -369,7 +406,7 @@
       el("td", { text: ui.fmtDate(u.created_at) }),
       el("td", null, [select]),
       el("td", { className: "data-table__actions" }, [
-        wedding ? el("a", { className: "btn btn--sm btn--ghost", href: "#boda=" + wedding.id, text: "Ver boda" }) : null,
+        wedding ? el("a", { className: "btn btn--sm btn--ghost", href: bodaHref(wedding.id), text: "Ver boda" }) : null,
         " ",
         el("button", {
           type: "button", className: "btn btn--sm btn--danger", "data-delete": u.id, text: "Eliminar",
@@ -433,9 +470,30 @@
       $("dpanel-" + t).hidden = t !== name;
     });
   }
+  // Pestaña que pide la dirección (#boda=<novios>/<pestaña>); sin ella o si no existe, «Datos».
+  function detailTabFromHash() {
+    var b = parseBoda();
+    return !b || DETAIL_TABS.indexOf(b.tab) === -1 ? "datos" : b.tab;
+  }
+  // Subpestañas que también van en la dirección, con la que se abre cada una por defecto.
+  var SUB_DEFAULT = { mesas: "invitados", formulario: "diseno" };
+  // Deja en la dirección la boda, la pestaña y la subpestaña abiertas, para volver a ellas al
+  // recargar (sin añadir pasos al historial).
+  function syncHash() {
+    if (!current || !parseBoda()) return;
+    var t = DETAIL_TABS.filter(function (n) { return $("dtab-" + n).getAttribute("aria-selected") === "true"; })[0] || "datos";
+    var sub = current.subs[t];
+    var hash = bodaHref(current.id) + (t === "datos" ? "" : "/" + t + (sub && sub !== SUB_DEFAULT[t] ? "/" + sub : ""));
+    if (hash !== location.hash) history.replaceState(null, "", hash);
+  }
+  function openDetailTab(t) {
+    if (t === "invitados") $("dtab-invitados").hidden = false;
+    selectDetailTab(t);
+  }
   DETAIL_TABS.forEach(function (t) {
     $("dtab-" + t).addEventListener("click", function () {
-      selectDetailTab(t);
+      openDetailTab(t);
+      syncHash();
       // Lo que se cambie en el plan de mesas (mesa, asistencia…) se ve al volver a la lista, y al revés.
       if (t === "invitados" && current && current.guestList) current.guestList.reload();
       if (t === "mesas" && current && current.plan) current.plan.reload();
@@ -506,7 +564,9 @@
   }
 
   function showDetail(id) {
-    current = { id: id, wedding: null, tasks: null, items: null, guests: null, guestList: null, plan: null, rsvp: null };
+    current = { id: id, wedding: null, tasks: null, items: null, guests: null, guestList: null, plan: null, rsvp: null, subs: {} };
+    var asked = parseBoda();
+    if (asked && asked.sub && SUB_DEFAULT[asked.tab]) current.subs[asked.tab] = asked.sub;
     $("d-names").textContent = "Cargando…";
     ["d-meta", "d-account", "d-stats", "d-form", "d-budget", "d-tasks", "d-plan", "d-guests", "d-timing", "d-rsvp"].forEach(function (k) { $(k).textContent = ""; });
     $("dtab-invitados").hidden = true;
@@ -516,7 +576,7 @@
     loadShare(id);
     notesForm.notes.value = "";
     notesForm.querySelector(".form__message").className = "form__message";
-    selectDetailTab("datos");
+    openDetailTab(detailTabFromHash());
 
     var ready = users.length ? Promise.resolve() : reload();
     ready.then(function () {
@@ -533,6 +593,7 @@
         return;
       }
       current.wedding = w;
+      syncHash(); // si se llegó con el id, la dirección pasa a llevar el nombre de los novios
       $("back-link").href = isActive(w) ? "#en-curso" : "#historial";
       show("boda"); // marca en el menú «En curso» o «Historial»
       notesForm.notes.value = (res[1].data && res[1].data.notes) || "";
@@ -550,10 +611,14 @@
       // Mesas se nutre de la lista de invitados (solo confirmados): cada cambio en una refresca la otra.
       var plan = current.plan = window.LAmore.seating.plan($("d-plan"), w, {
         admin: true,
+        tab: current.subs.mesas,
+        onTab: function (t) { if (current && current.id === id) { current.subs.mesas = t; syncHash(); } },
         onGuestChange: function () { if (current.guestList) current.guestList.reload(); }
       });
       // Formulario de confirmación: cada respuesta cambia la asistencia, el menú y las notas del invitado.
       var rsvp = current.rsvp = window.LAmore.rsvpAdmin.editor($("d-rsvp"), w, {
+        view: current.subs.formulario,
+        onView: function (v) { if (current && current.id === id) { current.subs.formulario = v; syncHash(); } },
         onChange: function () { if (current && current.id === id && current.guestList) current.guestList.refresh(); },
         onGuestsChanged: function () { guestList.reload(); plan.reload(); }
       });
@@ -582,6 +647,9 @@
           current.wedding = Object.assign({}, current.wedding, nw, {
             planner_name: pl ? pl.full_name : null, planner_email: pl ? pl.email : null
           });
+          // Si cambian los nombres de los novios, cambia también la dirección de la boda.
+          weddings = weddings.map(function (o) { return o.id === current.id ? current.wedding : o; });
+          syncHash();
           budget.setWedding(current.wedding);
           tasks.setWedding(current.wedding);
           timing.setWedding(current.wedding);
@@ -753,10 +821,23 @@
     if (flash) { say(flash[0], flash[1]); flash = null; }
     window.scrollTo(0, 0);
 
-    var m = location.hash.match(/^#boda=([0-9a-f-]{36})$/i);
-    if (m) {
+    var b = parseBoda();
+    if (b) {
       show("boda");
-      showDetail(m[1]);
+      var hash = location.hash;
+      // Para saber qué boda es por el nombre de los novios hace falta la lista de bodas.
+      (UUID.test(b.key) || weddings.length ? Promise.resolve() : reload()).then(function () {
+        if (location.hash !== hash) return;
+        var id = idFromKey(b.key);
+        if (!id) {
+          flash = ["No se ha encontrado esa boda.", false];
+          location.replace("#en-curso");
+          return;
+        }
+        // Misma boda (atrás/adelante entre pestañas): basta con cambiar de pestaña.
+        if (current && current.id === id) $("dtab-" + detailTabFromHash()).click();
+        else showDetail(id);
+      });
       return;
     }
     current = null;

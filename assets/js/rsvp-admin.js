@@ -66,7 +66,9 @@
     var draft = null;         // { settings, questions, deadline } en edición
     var dirty = false;
     var guests = [], responses = [];
-    var view = "diseno";      // diseno | preguntas | respuestas
+    // diseno | preguntas | respuestas. opts.view: con cuál se abre; opts.onView: avisa al cambiar.
+    var view = ["preguntas", "respuestas"].indexOf(opts.view) !== -1 ? opts.view : "diseno";
+    function setView(v) { view = v; if (opts.onView) opts.onView(v); }
     var previewMode = "general";    var loaded = false;
 
     var msg = el("div", { className: "form__message", role: "status" });
@@ -161,7 +163,7 @@
           if (r.error) return say(auth.friendly(r.error), false);
           form = r.data;
           resetDraft();
-          view = "diseno";
+          setView("diseno");
           render();
           say("Formulario creado con unas preguntas de ejemplo. Ajusta textos, diseño y preguntas, y envía los enlaces.", true);
           if (opts.onChange) opts.onChange();
@@ -262,7 +264,7 @@
       var bar = el("div", { className: "tabs rsvp-ed__tabs", role: "tablist", "aria-label": "Formulario" });
       [["diseno", "Diseño y textos"], ["preguntas", "Preguntas (" + draft.questions.length + ")"], ["respuestas", "Respuestas (" + responses.length + ")"]].forEach(function (t) {
         var b = el("button", { type: "button", className: "tabs__tab", role: "tab", "aria-selected": String(view === t[0]), text: t[1] });
-        b.addEventListener("click", function () { view = t[0]; render(); });
+        b.addEventListener("click", function () { setView(t[0]); render(); });
         bar.appendChild(b);
       });
       return bar;

@@ -385,7 +385,9 @@
     var multi = [];        // varias mesas seleccionadas (2 o más); con una sola se usa selTable
     var selecting = false; // modo «Seleccionar varias»: tocar una mesa la añade o la quita (pensado para el móvil)
     var moving = null;     // mesas que se mueven juntas ahora mismo (no cuentan como vecinas para las guías)
-    var filter = "pending", query = "", tab = "invitados";
+    var filter = "pending", query = "";
+    // opts.tab: pestaña de la bandeja con la que se abre; opts.onTab: avisa al cambiar.
+    var tab = opts.tab === "elementos" && !ro ? "elementos" : "invitados";
     var hasGroup = false; // la columna group_name existe (migración aplicada)
     // Medidas del salón (plan_w / plan_h de la boda). Desde admin la boda llega sin ellas: se leen en load().
     var roomW = roomSize(wedding.plan_w, ROOM_W), roomH = roomSize(wedding.plan_h, ROOM_H);
@@ -1265,7 +1267,7 @@
     // ---------- Eventos ----------
     trayHead.addEventListener("click", function (e) {
       var b = e.target.closest("[data-tab]");
-      if (b) { tab = b.getAttribute("data-tab"); renderTabs(); }
+      if (b) { tab = b.getAttribute("data-tab"); renderTabs(); if (opts.onTab) opts.onTab(tab); }
     });
     paneElems.addEventListener("click", function (e) {
       var b = e.target.closest("[data-add]");
