@@ -217,6 +217,7 @@
     return { l: w, r: w, t: h, b: h };
   }
 
+  // Si no hay vecino en una dirección, la distancia es hasta la pared.
   // Distancia libre de este elemento a su vecino más cercano en cada dirección, contando
   // las sillas (del respaldo de la silla al otro elemento o a sus sillas). Solo si están enfrentados.
   function measureLines(mv, boxes) {
@@ -228,6 +229,10 @@
         if (o[K.hi] <= mv[K.lo] && (!before || o[K.fhi] > before[K.fhi])) before = o;
         if (o[K.lo] >= mv[K.hi] && (!after || o[K.flo] < after[K.flo])) after = o;
       });
+      // Sin vecino hacia ese lado: distancia hasta la pared del salón (desde el respaldo de la silla).
+      var mid = (mv[K.clo] + mv[K.chi]) / 2, end = K.mid * 2;
+      if (!before && mv[K.flo] >= 1) out.push({ measure: true, wall: true, v: !K.v, pos: mid, from: 0, to: mv[K.flo], label: meters(mv[K.flo]) });
+      if (!after && end - mv[K.fhi] >= 1) out.push({ measure: true, wall: true, v: !K.v, pos: mid, from: mv[K.fhi], to: end, label: meters(end - mv[K.fhi]) });
       [[before, before, mv], [after, mv, after]].forEach(function (m) {
         var o = m[0], A = m[1], B = m[2];
         if (!o) return;
@@ -724,7 +729,9 @@
       var rot = rotOf(t);
       if (rot) node.style.transform = "rotate(" + rot + "deg)";
       node.style.setProperty("--rot", rot + "deg");
-      node.style.setProperty("--lift", t.y - boxOf(t, t.x, t.y).t + 34 + "px");
+      // Seleccionada: la etiqueta sube un poco para dejar sitio al tirador de girar, pegado a las sillas.
+      var room4rot = !ro && selTable === t.id && !selGuest && canRotate() ? 28 * inv() + 6 : 0;
+      node.style.setProperty("--lift", t.y - boxOf(t, t.x, t.y).t + 34 + room4rot + "px");
 
       if (isTable(t)) {
         drawTable(node, t, function (i) { return guestAt(t.id, i); }, function (g) { return !!g && selGuest === g.id; });
@@ -779,17 +786,17 @@
       var x, y, pad = 10;
       var inside = function (px, py) { return px >= pad && px <= STAGE_W - pad && py >= pad && py <= STAGE_H - pad; };
       if (list.length === 1) {
-        // Por encima de la mesa (según su giro), más allá de las sillas y de la etiqueta; si no cabe, por debajo.
+        // Justo encima de la mesa (según su giro), pegado a las sillas; si no cabe, por debajo.
         var t = list[0], s = size(t), a = rotOf(t) * Math.PI / 180, ux = Math.sin(a), uy = -Math.cos(a);
-        var chairs = isTable(t) ? CHAIR : 0, far = s.h / 2 + chairs + (isTable(t) ? 46 : 24), near = s.h / 2 + chairs + 22;
+        var chairs = isTable(t) ? CHAIR : 0, gap = 5 + 14 * inv(), far = s.h / 2 + chairs + gap, near = far;
         x = t.x + ux * far; y = t.y + uy * far;
         if (!inside(x, y)) { x = t.x - ux * near; y = t.y - uy * near; }
       } else {
         var bs = list.map(function (o) { return boxOf(o, o.x, o.y); });
         var top = Math.min.apply(null, bs.map(function (b) { return b.ft; })), bot = Math.max.apply(null, bs.map(function (b) { return b.fb; }));
         x = (Math.min.apply(null, bs.map(function (b) { return b.fl; })) + Math.max.apply(null, bs.map(function (b) { return b.fr; }))) / 2;
-        y = top - 24;
-        if (!inside(x, y)) y = bot + 24;
+        y = top - (5 + 14 * inv());
+        if (!inside(x, y)) y = bot + 5 + 14 * inv();
       }
       rotEl.style.left = lim(x, pad, STAGE_W - pad) + "px";
       rotEl.style.top = lim(y, pad, STAGE_H - pad) + "px";
