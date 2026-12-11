@@ -77,6 +77,19 @@
     return node;
   }
 
+  // Iconos de las acciones de una fila (SVG fijo, sin texto del usuario).
+  var ICONS = {
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    trash: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>'
+  };
+  // Botón redondo con icono; label es lo que leen los lectores de pantalla y el texto al pasar el ratón.
+  function iconButton(name, label, props) {
+    var b = el("button", Object.assign({ type: "button", title: label, "aria-label": label }, props));
+    b.className = "icon-btn" + (name === "trash" ? " icon-btn--danger" : "");
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + "</svg>";
+    return b;
+  }
+
   function parseDate(str) {
     if (!str) return null;
     var p = String(str).slice(0, 10).split("-");
@@ -494,9 +507,8 @@
           admin ? feeCell(it) : null,
           el("td", { text: fmtDate(it.due_date) }),
           el("td", { className: "data-table__actions" }, [
-            el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-edit": it.id, text: "Editar" }),
-            " ",
-            el("button", { type: "button", className: "btn btn--sm btn--danger", "data-del": it.id, text: "Eliminar" })
+            iconButton("edit", "Editar «" + it.concept + "»", { "data-edit": it.id }),
+            iconButton("trash", "Eliminar «" + it.concept + "»", { "data-del": it.id })
           ])
         ]));
       });

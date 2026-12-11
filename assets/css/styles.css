@@ -606,6 +606,18 @@ p { margin: 0 0 1em; }
 .fee-bar[hidden] { display: none; }
 .fee-row { align-items: center; }
 
+/* Acciones de una fila: lápiz (editar) y papelera (eliminar) */
+.data-table__actions { white-space: nowrap; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; margin-left: 4px;
+  border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--accent-dark);
+  cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+}
+.icon-btn:hover, .icon-btn:focus-visible { background: #f6ecee; border-color: var(--line); }
+.icon-btn--danger { color: #a3362a; }
+.icon-btn--danger:hover, .icon-btn--danger:focus-visible { background: #fbeaea; border-color: #e3b9b3; }
+.icon-btn svg { display: block; }
+
 /* Ventana «Editar partida» (usa la base de .plan__dialog) */
 html.is-modal-open { overflow: hidden; }
 .budget-dialog { width: min(760px, calc(100vw - 32px)); overscroll-behavior: contain; }
