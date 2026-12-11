@@ -62,6 +62,20 @@
   }
   // Sillas en los lados largos (el resto van en las cabeceras).
   function sideSeats(t) { return t.seats - heads(t).n; }
+  // Lados largos de una mesa rectangular: repartidas en los dos o todas en uno
+  // (p. ej. la mesa de los novios, todos mirando al salón).
+  var LONG = {
+    ambos: "Repartidas en los dos lados", arriba: "Todas en el lado de arriba", abajo: "Todas en el lado de abajo"
+  };
+  // Sillas en el lado de arriba y en el de abajo.
+  function rows(t) {
+    var side = sideSeats(t), ls = t.kind === "rectangular" ? t.long_side || "ambos" : "ambos";
+    if (ls === "arriba") return { top: side, bottom: 0 };
+    if (ls === "abajo") return { top: 0, bottom: side };
+    return { top: Math.ceil(side / 2), bottom: Math.floor(side / 2) };
+  }
+  // Sillas en el lado más largo (marca el ancho de la mesa).
+  function perRow(t) { var r = rows(t); return Math.max(2, r.top, r.bottom); }
 
   // Tamaño mínimo / máximo de cada elemento (para que quepan sillas y platos).
   function limits(t) {
@@ -69,7 +83,7 @@
       var m = Math.min(64 + t.seats * 4, Math.max(56, Math.ceil(t.seats * 16 / Math.PI + 24)));
       return { minW: m, maxW: 320, minH: m, maxH: 320 };
     }
-    if (t.kind === "rectangular") return { minW: Math.max(2, Math.ceil(sideSeats(t) / 2)) * 26 + 16, maxW: 640, minH: 36, maxH: 200 };
+    if (t.kind === "rectangular") return { minW: perRow(t) * 26 + 16, maxW: 640, minH: 36, maxH: 200 };
     return { minW: 40, maxW: 900, minH: 20, maxH: 560 };
   }
 
@@ -78,7 +92,7 @@
     var L = limits(t);
     if (t.kind === "redonda") { var d = t.w ? lim(t.w, L.minW, L.maxW) : 64 + t.seats * 4; return { w: d, h: d }; }
     var auto = t.kind === "rectangular"
-      ? { w: Math.max(2, Math.ceil(sideSeats(t) / 2)) * 34 + 16, h: 54 }
+      ? { w: perRow(t) * 34 + 16, h: 54 }
       : { w: KINDS[t.kind].w, h: KINDS[t.kind].h };
     return { w: t.w ? lim(t.w, L.minW, L.maxW) : auto.w, h: t.h ? lim(t.h, L.minH, L.maxH) : auto.h };
   }
@@ -93,7 +107,8 @@
     var hd = heads(t), side = t.seats - hd.n;
     // Cabeceras: las últimas plazas (primero la izquierda), mirando a la mesa.
     if (i >= side) return hd.l && i === side ? { x: -s.w / 2 - 15, y: 0, rot: -90 } : { x: s.w / 2 + 15, y: 0, rot: 90 };
-    var n = Math.ceil(side / 2), top = i < n, j = top ? i : i - n, step = (s.w - 16) / n;
+    // Lados largos: primero las de arriba, luego las de abajo.
+    var r = rows(t), top = i < r.top, j = top ? i : i - r.top, step = (s.w - 16) / (top ? r.top : r.bottom);
     return { x: -s.w / 2 + 8 + step * (j + .5), y: top ? -s.h / 2 - 15 : s.h / 2 + 15, rot: top ? 0 : 180 };
   }
   // Plato (cubierto) de la silla i, sobre el mantel.
@@ -115,8 +130,8 @@
     var s = size(t), w = s.w / 2, h = s.h / 2;
     if (t.kind === "redonda") return { l: w + CHAIR, r: w + CHAIR, t: h + CHAIR, b: h + CHAIR };
     if (t.kind === "rectangular") {
-      var hd = heads(t), side = t.seats - hd.n, top = Math.ceil(side / 2), bottom = side - top;
-      return { l: w + (hd.l ? CHAIR : 0), r: w + (hd.r ? CHAIR : 0), t: h + (top ? CHAIR : 0), b: h + (bottom ? CHAIR : 0) };
+      var hd = heads(t), r = rows(t);
+      return { l: w + (hd.l ? CHAIR : 0), r: w + (hd.r ? CHAIR : 0), t: h + (r.top ? CHAIR : 0), b: h + (r.bottom ? CHAIR : 0) };
     }
     return { l: w, r: w, t: h, b: h };
   }
@@ -731,6 +746,7 @@
         var wIn = admin ? el("input", { type: "number", min: L.minW * CM, max: L.maxW * CM, step: CM, value: Math.round(sz.w) * CM }) : null;
         var hIn = admin && !round ? el("input", { type: "number", min: L.minH * CM, max: L.maxH * CM, step: CM, value: Math.round(sz.h) * CM }) : null;
         var headSel = t.kind === "rectangular" ? select(HEADS, t.head_side || "ninguna") : null;
+        var longSel = t.kind === "rectangular" ? select(LONG, t.long_side || "ambos") : null;
         var headNote = el("p", { className: "plan__card-sub" });
         // Aviso: con «ambas» y plazas impares queda una sola cabecera.
         var noteHeads = function () {
@@ -753,6 +769,7 @@
         inspector.appendChild(el("form", { className: "plan__card", novalidate: true }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + seated.length + " de " + t.seats + " plazas" : "")).concat([
           el("div", { className: "plan__card-row" + (seats ? " plan__card-row--table" : " plan__card-row--one") }, [field("Nombre", tname), seats ? field("Plazas", seats) : null]),
+          longSel ? field("Sillas en los lados largos", longSel) : null,
           headSel ? field("Cabeceras", headSel) : null,
           headSel ? headNote : null,
           sizeBox,
@@ -780,6 +797,7 @@
           if (headSel) {
             if (headSel.value !== "ninguna" && patch.seats < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return seats.focus(); }
             patch.head_side = headSel.value;
+            patch.long_side = longSel.value;
           }
           if (wIn) {
             var nw = Math.round(Number(wIn.value) / CM), nh = hIn ? Math.round(Number(hIn.value) / CM) : 0;
