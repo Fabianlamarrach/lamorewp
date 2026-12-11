@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Great Vibes, Lora, Montserrat y Playfair: tipografías que se pueden elegir en el formulario de confirmación -->
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Great+Vibes&family=Inter:wght@400;500;600&family=Lora:wght@500;600&family=Montserrat:wght@500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=20261217">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=20261218">
   <link rel="stylesheet" href="../assets/css/rsvp.css?v=20261211-preview3">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
 </head>
@@ -40,6 +40,13 @@
           <li><a class="sidebar__link" href="#historial" data-view="historial">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7zm-1 4v6l5 3 1-1.7-4-2.3V7z"/></svg>
             Historial <span class="sidebar__count" id="count-history"></span></a></li>
+        </ul>
+
+        <p class="sidebar__heading">Galería</p>
+        <ul>
+          <li><a class="sidebar__link" href="#flores" data-view="flores">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.5" r="3.2"/><circle cx="17.3" cy="10.3" r="3.2"/><circle cx="15.3" cy="16.5" r="3.2"/><circle cx="8.7" cy="16.5" r="3.2"/><circle cx="6.7" cy="10.3" r="3.2"/></svg>
+            Flores <span class="sidebar__count" id="count-flowers"></span></a></li>
         </ul>
 
         <p class="sidebar__heading">Cuentas</p>
@@ -244,6 +251,18 @@
           </section>
         </section>
 
+        <!-- ===== Flores ===== -->
+        <section data-panel="flores" hidden>
+          <div class="admin__head">
+            <div>
+              <p class="section__eyebrow">Galería</p>
+              <h1>Flores</h1>
+              <p>Sube la foto de cada arreglo: se le quita el fondo y queda listo para ponerlo, tal cual, sobre las mesas del plano.</p>
+            </div>
+          </div>
+          <div id="flowers"></div>
+        </section>
+
         <!-- ===== Usuarios ===== -->
         <section data-panel="usuarios" hidden>
           <div class="admin__head">
@@ -413,12 +432,13 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
   <script src="../assets/js/session.js"></script>
-  <script src="../assets/js/wedding-ui.js?v=20261215"></script>
-  <script src="../assets/js/seating-plan.js?v=20261213"></script>
+  <script src="../assets/js/wedding-ui.js?v=20261218"></script>
+  <script src="../assets/js/seating-plan.js?v=20261218"></script>
+  <script src="../assets/js/flowers.js?v=20261218"></script>
   <script src="../assets/js/guests.js"></script>
   <script src="../assets/js/timing.js"></script>
   <script src="../assets/js/rsvp-form.js?v=20261211-preview3"></script>
   <script src="../assets/js/rsvp-admin.js?v=20261211-preview3"></script>
-  <script src="../assets/js/admin.js?v=20261213"></script>
+  <script src="../assets/js/admin.js?v=20261218"></script>
 </body>
 </html>

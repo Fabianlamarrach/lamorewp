@@ -19,9 +19,18 @@
      grande para cambiar nombre, plazas y reparto, mover cada silla alrededor
      de la mesa (wedding_tables.seat_layout) y cambiar a los invitados de silla.
      Se guarda todo junto al pulsar «Guardar».
+   - Flores: en esa misma ventana se ponen flores sobre la mesa (hasta 12; la misma
+     puede repetirse) tocando las de la galería del equipo (tabla flowers, vista
+     «Flores» del admin) y se arrastran hasta su sitio. El superadmin puede subir
+     ahí mismo fotos nuevas, que entran en la galería ya sin fondo (flowers.js): el
+     arreglo sale recortado, tal cual, sobre la mesa. Con uno marcado se cambia su
+     tamaño («Pequeño», «Centro», «Camino» o la barra) y se gira. wedding_tables.flowers
+     guarda [{ id, x, y, w, r }]: x, y desde el centro, en fracción del ancho y el
+     fondo; w = ancho en unidades del plano; r = giro en grados.
+     Se ven sobre la mesa en el plano, en su ficha y en la lista impresa.
    - Solo salen los invitados confirmados (toggle «Confirmado» de la
      lista de invitados); los que se añaden aquí entran confirmados.
-   - opts.readOnly + opts.data ({ tables, guests }): solo mirar (sin
+   - opts.readOnly + opts.data ({ tables, guests, flowers }): solo mirar (sin
      bandeja ni edición); lo usa la página del enlace compartido.
    Necesita session.js y wedding-ui.js. Textos de usuario siempre
    con textContent.
@@ -54,6 +63,42 @@
   var GRID = 25, SNAP_PX = 6; // retícula (unidades del lienzo) y distancia de imán (píxeles de pantalla)
   // Escala del plano: 1 unidad = 2 cm (silla ~48 cm, ~68 cm por comensal; salón de 20 x 12,5 m).
   var CM = 2;
+  var MAX_FLOWERS = 12; // flores por mesa (el mismo tope que el check de wedding_tables.flowers)
+  // Ancho de un arreglo sobre la mesa, en unidades del plano (1 = 2 cm): suelto, centro y lo mínimo.
+  var FLOWER = { min: 8, small: 14, center: 30 };
+
+  // Sitios donde cae una flor nueva (después se arrastra): a lo largo del centro en la rectangular,
+  // en corro alrededor del centro en la redonda.
+  function flowerSlots(t) {
+    if (t.kind === "rectangular") return [0, -0.25, 0.25, -0.4, 0.4, -0.125, 0.125].map(function (x) { return { x: x, y: 0 }; });
+    return [{ x: 0, y: 0 }].concat([0, 3, 1, 4, 2, 5].map(function (k) {
+      var a = (k * 60 - 90) * Math.PI / 180;
+      return { x: 0.24 * Math.cos(a), y: 0.24 * Math.sin(a) };
+    }));
+  }
+  // Medio ancho y medio alto del arreglo tal como queda en la mesa (w = su ancho; girado 90° se cruzan).
+  function flowerHalf(o) {
+    var a = o.aspect || 1, hw = o.w / 2, hh = o.w / a / 2;
+    return Math.round(o.r / 90) % 2 ? { x: hh, y: hw } : { x: hw, y: hh };
+  }
+  // El ancho más grande con el que el arreglo cabe entero en el tablero.
+  function flowerFit(t, o) {
+    var s = size(t), a = o.aspect || 1;
+    if (t.kind === "redonda") return Math.max(FLOWER.min, Math.floor(s.w / Math.sqrt(1 + 1 / (a * a))));
+    return Math.max(FLOWER.min, Math.floor(Math.round(o.r / 90) % 2 ? Math.min(s.h, s.w * a) : Math.min(s.w, s.h * a)));
+  }
+  // La flor no se sale del tablero (o: { w, r, aspect }).
+  function flowerClamp(t, x, y, o) {
+    var s = size(t), h = flowerHalf(o);
+    if (t.kind === "redonda") {
+      var d = Math.hypot(x * s.w, y * s.h), max = Math.max(0, s.w / 2 - Math.min(h.x, h.y));
+      if (d > max) { x *= max / d; y *= max / d; }
+    } else {
+      var mx = Math.max(0, 0.5 - h.x / s.w), my = Math.max(0, 0.5 - h.y / s.h);
+      x = lim(x, -mx, mx); y = lim(y, -my, my);
+    }
+    return { x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e4) / 1e4 };
+  }
 
   function isTable(t) { return t.kind === "redonda" || t.kind === "rectangular"; }
   function lim(v, a, b) { return Math.min(b, Math.max(a, v)); }
@@ -389,6 +434,7 @@
     // opts.tab: pestaña de la bandeja con la que se abre; opts.onTab: avisa al cambiar.
     var tab = opts.tab === "elementos" && !ro ? "elementos" : "invitados";
     var hasGroup = false; // la columna group_name existe (migración aplicada)
+    var catalog = [], hasFlowers = false; // galería de flores del equipo (si la migración está aplicada)
     // Medidas del salón (plan_w / plan_h de la boda). Desde admin la boda llega sin ellas: se leen en load().
     var roomW = roomSize(wedding.plan_w, ROOM_W), roomH = roomSize(wedding.plan_h, ROOM_H);
     var hasRoom = wedding.plan_w != null; // las columnas existen (migración aplicada)
@@ -420,6 +466,27 @@
     function seatedAt(tid) { return guests.filter(function (g) { return g.table_id === tid; }); }
     function guestAt(tid, i) { return guests.filter(function (g) { return g.table_id === tid && g.seat === i; })[0]; }
     function tableName(t) { return t.name || KINDS[t.kind].label; }
+    // Flores colocadas en la mesa: { f: flor de la galería, x, y, w, r, aspect } (las que ya no están en la galería no cuentan).
+    function flowersOf(t) {
+      return (Array.isArray(t.flowers) ? t.flowers : []).map(function (p) {
+        var f = p && byId(catalog, p.id);
+        return f ? { f: f, x: Number(p.x) || 0, y: Number(p.y) || 0, w: Math.max(FLOWER.min, Number(p.w) || FLOWER.center),
+          r: ((Math.round(Number(p.r) || 0) % 360) + 360) % 360, aspect: Number(f.aspect) || 1 } : null;
+      }).filter(Boolean);
+    }
+    // Las mismas sin repetir, con cuántas hay de cada una: [{ f, n }].
+    function flowerKinds(t) {
+      var out = [];
+      flowersOf(t).forEach(function (o) {
+        var k = out.filter(function (x) { return x.f === o.f; })[0];
+        if (k) k.n++; else out.push({ f: o.f, n: 1 });
+      });
+      return out;
+    }
+    function flowerText(t) {
+      return flowerKinds(t).map(function (k) { return k.f.name + (k.n > 1 ? " × " + k.n : ""); }).join(", ");
+    }
+    function flowerImg(f) { return el("img", { src: f.image_url, alt: "", loading: "lazy", draggable: "false" }); }
     function fail(err) { toast(auth.friendly(err), true); load(); }
     function guestsChanged() { if (opts.onGuestChange) opts.onGuestChange(); } // p. ej. refrescar la pestaña «Invitados»
 
@@ -711,6 +778,21 @@
         plate.style.top = s.h / 2 + p.y + "px";
         node.appendChild(plate);
       }
+      // Flores: cada arreglo, recortado, en su sitio sobre el mantel. Si alguno tapa el centro,
+      // el número de la mesa se hace pequeño y se aparta (has-mid-flower).
+      var mid = false;
+      flowersOf(t).forEach(function (o, k) {
+        var fn = el("span", { className: "pflower" + (editor && ed && ed.fsel === k ? " is-selected" : ""), "data-pflower": k, title: editor ? o.f.name : null }, [flowerImg(o.f)]);
+        var half = flowerHalf(o);
+        fn.style.width = o.w + "px";
+        fn.style.height = o.w / o.aspect + "px";
+        fn.style.left = s.w / 2 + o.x * s.w + "px";
+        fn.style.top = s.h / 2 + o.y * s.h + "px";
+        if (o.r) fn.style.transform = "translate(-50%, -50%) rotate(" + o.r + "deg)";
+        if (Math.abs(o.x * s.w) < half.x + 12 && Math.abs(o.y * s.h) < half.y + 12) mid = true;
+        node.appendChild(fn);
+      });
+      node.classList.toggle("has-mid-flower", mid);
       var b = badgeText(t);
       node.appendChild(el("div", { className: "ptable__badge" + (b.num ? "" : " ptable__badge--name") }, [el("span", { text: b.text })]));
     }
@@ -721,7 +803,8 @@
         className: "ptable ptable--" + t.kind + (isSel(t.id) ? " is-selected" : "") + (selGuest && !ro && isTable(t) ? " is-target" : "") +
           (full ? " is-full" : ""),
         "data-table": t.id, tabindex: "0", role: "button",
-        "aria-label": tableName(t) + (isTable(t) ? ", " + seated.length + " de " + t.seats + " plazas" : "")
+        "aria-label": tableName(t) + (isTable(t) ? ", " + seated.length + " de " + t.seats + " plazas" : "") +
+          (flowerText(t) ? ", flores: " + flowerText(t) : "")
       });
       node.style.left = t.x - s.w / 2 + "px";
       node.style.top = t.y - s.h / 2 + "px";
@@ -887,8 +970,10 @@
       printList.appendChild(el("h3", { text: "Mesas · " + ui.coupleName(wedding) }));
       tables.filter(isTable).forEach(function (t) {
         var seated = seatedAt(t.id).sort(function (a, b) { return a.seat - b.seat; });
+        var fl = flowerText(t);
         printList.appendChild(el("div", { className: "plan__print-table" }, [
           el("h4", { text: tableName(t) + " (" + seated.length + "/" + t.seats + ")" }),
+          fl ? el("p", { className: "plan__print-flowers", text: "Flores: " + fl }) : null,
           el("ol", null, seated.map(function (g) {
             return el("li", { text: g.name + (g.menu !== "normal" ? " — " + MENUS[g.menu][0] : "") + (g.notes ? " (" + g.notes + ")" : "") });
           }))
@@ -931,6 +1016,18 @@
       }));
     }
 
+    // Flores de la mesa en su ficha: miniatura y nombre.
+    function flowerChips(t) {
+      var list = isTable(t) ? flowerKinds(t) : [];
+      if (!list.length) return null;
+      return el("div", { className: "plan__card-flowers" }, [
+        el("p", { className: "plan__dlg-label", text: "Flores" }),
+        el("ul", { className: "plan__chips" }, list.map(function (k) {
+          return el("li", { className: "plan__chip", title: k.f.notes || null }, [flowerImg(k.f), el("span", { text: k.f.name + (k.n > 1 ? " × " + k.n : "") })]);
+        }))
+      ]);
+    }
+
     // Ficha de solo lectura (enlace compartido).
     function renderReadOnlyCard(t, g) {
       var info = function (label, value) {
@@ -947,7 +1044,7 @@
       }
       var n = seatedAt(t.id).length;
       inspector.appendChild(el("div", { className: "plan__card" }, cardHead(tableName(t),
-        KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" : "")).concat([seatedList(t, false)])));
+        KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" : "")).concat([seatedList(t, false), flowerChips(t)])));
     }
 
     function renderInspector() {
@@ -1006,6 +1103,7 @@
         inspector.appendChild(el("div", { className: "plan__card" }, cardHead(tableName(t),
           KINDS[t.kind].label + (isTable(t) ? " · " + n + " de " + t.seats + " plazas" + (customLayout(t) ? " · sillas colocadas a mano" : "") : "")).concat([
           seatedList(t, true),
+          flowerChips(t),
           el("div", { className: "plan__card-actions" }, [
             el("button", { type: "button", className: "btn btn--sm", "data-edit": t.id, text: isTable(t) ? "Editar mesa y sillas" : "Editar" }),
             canRotate() ? el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-multi": "rotate", title: "Girar un cuarto de vuelta (tecla R)", text: "Girar 90°" }) : null,
@@ -1063,6 +1161,7 @@
       if (opts.data) {
         tables = opts.data.tables || [];
         guests = confirmedOnly(opts.data.guests);
+        catalog = opts.data.flowers || [];
         hasGroup = true;
         render();
         return Promise.resolve();
@@ -1073,7 +1172,9 @@
         // ¿Está ya la columna de grupo? (si la migración aún no se ha aplicado, el plan funciona sin grupos)
         sb.from("wedding_guests").select("group_name").limit(1),
         // Medidas del salón (si la migración aún no se ha aplicado, el de siempre: 20 x 12,5 m)
-        sb.from("weddings").select("plan_w, plan_h").eq("id", wedding.id).maybeSingle()
+        sb.from("weddings").select("plan_w, plan_h").eq("id", wedding.id).maybeSingle(),
+        // Galería de flores (si la migración aún no se ha aplicado, las mesas van sin flores)
+        sb.from("flowers").select("id, name, notes, image_url, aspect").order("name")
       ]).then(function (res) {
         if (res[0].error || res[1].error) return toast(auth.friendly(res[0].error || res[1].error), true);
         hasRoom = !res[3].error && !!res[3].data;
@@ -1084,6 +1185,8 @@
         tables = res[0].data;
         guests = confirmedOnly(res[1].data);
         hasGroup = !res[2].error;
+        hasFlowers = !res[4].error;
+        catalog = hasFlowers ? res[4].data : [];
         showGroupInputs();
         if (selGuest && !byId(guests, selGuest)) selGuest = null;
         setSel(selIds()); // fuera las que ya no existen
@@ -1193,7 +1296,7 @@
       var rows = list.map(function (t) {
         var numbered = isTable(t) && (badgeText(t).num || !(t.name || "").trim());
         var row = { wedding_id: wedding.id, name: numbered ? "Mesa " + (++num) : ((t.name || KINDS[t.kind].label).slice(0, 52) + " (copia)") };
-        ["kind", "seats", "w", "h", "head_side", "long_side", "seat_layout", "rot"].forEach(function (k) { if (k in t) row[k] = t[k]; });
+        ["kind", "seats", "w", "h", "head_side", "long_side", "seat_layout", "rot", "flowers"].forEach(function (k) { if (k in t) row[k] = t[k]; });
         var c = clamp(t, t.x + 40, t.y + 40);
         row.x = c.x; row.y = c.y;
         return row;
@@ -1394,9 +1497,10 @@
       var occ = [];
       if (isTable(t)) {
         d.seat_layout = layout(t).map(function (p) { return { s: p.s, f: p.f }; });
+        d.flowers = flowersOf(t).map(function (o) { return { id: o.f.id, x: o.x, y: o.y, w: o.w, r: o.r }; });
         for (var i = 0; i < t.seats; i++) { var g = guestAt(t.id, i); occ.push(g ? g.id : null); }
       }
-      ed = { t: t, d: d, occ: occ, picked: null, drag: null };
+      ed = { t: t, d: d, occ: occ, picked: null, drag: null, fsel: null, busy: false };
       buildEditor();
       dlg.showModal();
       renderEditor();
@@ -1432,6 +1536,24 @@
       f.list = el("div", { className: "plan__dlg-seated" });
       f.add = table ? el("select", { "aria-label": "Sentar a un invitado en esta mesa" }) : null;
       f.out = el("p", { className: "plan__dlg-warn", role: "status" });
+      // Flores: galería para ponerlas en la mesa, las ya puestas (con su ×) y, el superadmin, subir fotos.
+      var canFlowers = table && hasFlowers, canUpload = canFlowers && admin && !!window.LAmore.flowers;
+      f.flowers = canFlowers ? el("div", { className: "plan__flowers", role: "group", "aria-label": "Flores de la galería: toca una para ponerla en la mesa" }) : null;
+      f.placed = el("ul", { className: "plan__chips plan__chips--placed", "aria-label": "Flores puestas en la mesa" });
+      f.flowersNote = el("p", { className: "plan__card-sub", role: "status" });
+      // Con un arreglo marcado: su tamaño y su giro.
+      f.fsize = el("input", { type: "range", min: FLOWER.min, max: 100, step: 1, "aria-label": "Tamaño del arreglo" });
+      f.fctl = el("div", { className: "plan__flower-ctl" }, [
+        el("span", { className: "plan__dlg-label", text: "Tamaño" }), f.fsize,
+        el("div", { className: "plan__editor-tools" }, [
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-fsize": "small", title: "Jarroncito o detalle entre los platos", text: "Pequeño" }),
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-fsize": "center", title: "Centro de mesa", text: "Centro" }),
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-fsize": "runner", title: "Lo más grande que cabe: camino o guirnalda a lo largo de la mesa", text: "Camino" }),
+          el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-fturn": "1", title: "Girar un cuarto de vuelta", text: "Girar 90°" })
+        ])
+      ]);
+      f.upload = canUpload ? el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Subir fotos de flores" }) : null;
+      f.file = canUpload ? el("input", { type: "file", accept: window.LAmore.flowers.IMAGE_TYPES.join(","), multiple: true, hidden: true }) : null;
 
       if (table) {
         f.floor = el("div", { className: "plan__editor-floor" });
@@ -1466,6 +1588,10 @@
                 field(round ? "Diámetro (cm)" : "Ancho (cm)", f.w), f.h ? field("Fondo (cm)", f.h) : null
               ]),
               el("p", { className: "plan__card-sub" }, ["También puedes tirar de los bordes en el plano. ", f.autosize])
+            ]) : null,
+            f.flowers ? el("fieldset", { className: "plan__dlg-set" }, [
+              el("legend", { text: "Flores de la mesa" }), f.flowers, f.placed, f.fctl, f.flowersNote,
+              f.upload ? el("div", { className: "plan__editor-tools" }, [f.upload, f.file]) : null
             ]) : null,
             table ? el("div", { className: "plan__dlg-guests" }, [
               el("p", { className: "plan__dlg-label", text: "En la mesa" }),
@@ -1510,6 +1636,82 @@
       });
       if (f.autosize) f.autosize.addEventListener("click", function () { d.w = null; d.h = null; renderEditor(true); });
       if (f.reset) f.reset.addEventListener("click", function () { relayout(); renderEditor(); });
+      // Tocar una flor de la galería la pone en la mesa (en el primer sitio libre); después se arrastra.
+      function putFlower(id) {
+        if (d.flowers.length >= MAX_FLOWERS) return false;
+        var sz = size(d), x = byId(catalog, id), o = { w: FLOWER.center, r: 0, aspect: (x && Number(x.aspect)) || 1 };
+        o.w = Math.min(o.w, flowerFit(d, o));
+        var spot = flowerSlots(d).filter(function (sl) {
+          return !d.flowers.some(function (p) { return Math.hypot((p.x - sl.x) * sz.w, (p.y - sl.y) * sz.h) < 14; });
+        })[0] || { x: 0, y: 0 };
+        var c = flowerClamp(d, spot.x, spot.y, o);
+        d.flowers.push({ id: id, x: c.x, y: c.y, w: o.w, r: 0 });
+        ed.fsel = d.flowers.length - 1;
+        ed.picked = null;
+        return true;
+      }
+      // Cambia el tamaño o el giro del arreglo marcado y lo deja dentro de la mesa.
+      function shapeFlower(change) {
+        var o = ed.fsel != null && flowersOf(d)[ed.fsel], p = o && d.flowers[ed.fsel];
+        if (!o) return;
+        change(o);
+        o.w = Math.round(lim(o.w, FLOWER.min, flowerFit(d, o)));
+        var c = flowerClamp(d, o.x, o.y, o);
+        p.w = o.w; p.r = o.r; p.x = c.x; p.y = c.y;
+      }
+      f.fsize.addEventListener("input", function () {
+        shapeFlower(function (o) { o.w = Number(f.fsize.value); });
+        drawEditorTable(occView());
+      });
+      f.fctl.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-fsize]"), turn = e.target.closest("[data-fturn]");
+        if (!b && !turn) return;
+        shapeFlower(function (o) {
+          if (turn) { o.r = (o.r + 90) % 360; return; }
+          var k = b.getAttribute("data-fsize");
+          if (k === "runner") { o.w = flowerFit(d, o) * 0.94; o.x = 0; o.y = 0; }
+          else o.w = FLOWER[k];
+        });
+        renderEditor();
+      });
+      if (f.flowers) {
+        f.flowers.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-flower]");
+          if (b && putFlower(b.getAttribute("data-flower"))) renderEditor();
+        });
+        f.placed.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-flower-del]"), c = e.target.closest("[data-flower-at]");
+          if (b) { d.flowers.splice(Number(b.getAttribute("data-flower-del")), 1); ed.fsel = null; }
+          else if (c) ed.fsel = Number(c.getAttribute("data-flower-at"));
+          else return;
+          renderEditor();
+        });
+      }
+      // Subir fotos desde aquí: cada una entra en la galería y se pone en la mesa.
+      if (f.upload) {
+        f.upload.addEventListener("click", function () { f.file.click(); });
+        f.file.addEventListener("change", function () {
+          var files = Array.prototype.slice.call(f.file.files), mine = ed, errors = [];
+          f.file.value = "";
+          if (!files.length || mine.busy) return;
+          mine.busy = true;
+          renderEditor();
+          files.reduce(function (chain, file) {
+            return chain.then(function () {
+              return window.LAmore.flowers.add(file).then(function (row) {
+                catalog.push(row);
+                catalog.sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
+                if (row.warn) { errors.push(row.warn); delete row.warn; }
+                if (ed === mine) putFlower(row.id);
+              }).catch(function (err) { errors.push(auth.friendly(err)); });
+            });
+          }, Promise.resolve()).then(function () {
+            mine.busy = false;
+            mine.error = errors.length ? errors[0] + (errors.length > 1 ? " (y " + (errors.length - 1) + " más)" : "") : "";
+            if (ed === mine) renderEditor(); else render();
+          });
+        });
+      }
       if (f.add) f.add.addEventListener("change", function () {
         var id = f.add.value, v = occView();
         f.add.value = "";
@@ -1602,6 +1804,48 @@
       free.forEach(function (g) { f.add.appendChild(el("option", { value: g.id, text: g.name })); });
       f.add.disabled = !free.length;
 
+      if (f.flowers) {
+        var placed = flowersOf(d), maxed = placed.length >= MAX_FLOWERS, kinds = flowerKinds(d);
+        if (ed.fsel != null && ed.fsel >= placed.length) ed.fsel = null;
+        f.flowers.textContent = "";
+        catalog.forEach(function (x) {
+          var k = kinds.filter(function (o) { return o.f === x; })[0];
+          var b = el("button", { type: "button", className: "plan__flower" + (k ? " is-used" : ""), "data-flower": x.id,
+            title: (maxed ? "Máximo " + MAX_FLOWERS + " flores por mesa" : "Poner en la mesa") + ": " + x.name + (x.notes ? " · " + x.notes : ""),
+            "aria-label": "Poner " + x.name + " en la mesa" + (k ? " (ya hay " + k.n + ")" : "") }, [
+            flowerImg(x), el("span", { text: x.name }), k ? el("b", { text: String(k.n) }) : null
+          ]);
+          b.disabled = maxed;
+          f.flowers.appendChild(b);
+        });
+        f.flowers.hidden = !catalog.length;
+        f.placed.textContent = "";
+        placed.forEach(function (o, i) {
+          f.placed.appendChild(el("li", { className: "plan__chip" + (ed.fsel === i ? " is-picked" : "") }, [
+            el("button", { type: "button", className: "plan__chip-pick", "data-flower-at": i, title: "Marcarla en la mesa" }, [flowerImg(o.f), el("span", { text: o.f.name })]),
+            el("button", { type: "button", className: "plan__close", "data-flower-del": i, "aria-label": "Quitar " + o.f.name + " de la mesa", text: "×" })
+          ]));
+        });
+        f.placed.hidden = !placed.length;
+        var sel = ed.fsel != null && placed[ed.fsel];
+        f.fctl.hidden = !sel;
+        if (sel) {
+          f.fsize.max = flowerFit(d, sel);
+          f.fsize.value = sel.w;
+        }
+        if (f.upload) {
+          f.upload.disabled = ed.busy || maxed;
+          f.upload.textContent = ed.busy ? "Subiendo…" : "Subir fotos de flores";
+        }
+        f.flowersNote.textContent = ed.error ? ed.error
+          : !catalog.length ? (admin ? "Aún no hay flores en la galería: sube aquí sus fotos (también en el menú «Flores»)." : "Vuestra wedding planner aún no ha subido flores a la galería.")
+          : ed.busy ? "Quitando el fondo de la foto y subiéndola… La primera vez tarda un poco más."
+          : !placed.length ? "Toca un arreglo para ponerlo en la mesa; después arrástralo hasta su sitio. Puedes repetir el mismo."
+          : "Arrastra cada arreglo sobre la mesa (o con las flechas; Supr lo quita). Márcalo para cambiar su tamaño o girarlo. " + placed.length + " de " + MAX_FLOWERS + ".";
+        f.flowersNote.classList.toggle("plan__dlg-warn", !!ed.error);
+        ed.error = "";
+      }
+
       var out = v.out.map(function (id) { var g = byId(guests, id); return g ? g.name : ""; }).filter(Boolean);
       f.out.textContent = out.length ? "Sin silla con " + d.seats + " plazas: " + out.join(", ") + ". Volverán a la lista al guardar." : "";
       f.out.hidden = !out.length;
@@ -1642,6 +1886,12 @@
         if (ed.drag && ed.drag.i === i && ed.drag.moved) n.classList.add("is-dragging");
         if (ed.drag && ed.drag.over === i) n.classList.add("is-swap");
       });
+      node.querySelectorAll(".pflower").forEach(function (n) {
+        n.tabIndex = 0;
+        n.setAttribute("role", "button");
+        n.setAttribute("aria-label", n.title + ": arrástrala o muévela con las flechas; Supr la quita");
+        if (ed.drag && ed.drag.flower === Number(n.getAttribute("data-pflower")) && ed.drag.moved) n.classList.add("is-dragging");
+      });
       f.stage.appendChild(node);
     }
 
@@ -1670,9 +1920,20 @@
     function bindEditorFloor(floorEl) {
       floorEl.addEventListener("pointerdown", function (e) {
         if (e.button !== 0 || !ed) return;
+        var fl = e.target.closest(".pflower");
+        if (fl) {
+          // Una flor: se arrastra por el tablero (sin salirse).
+          e.preventDefault();
+          var k = Number(fl.getAttribute("data-pflower")), fp = ed.d.flowers[k], sz = size(ed.d), at = editorPoint(e);
+          ed.picked = null;
+          ed.fsel = k;
+          ed.drag = { flower: k, sx: e.clientX, sy: e.clientY, moved: false, box: ed.box, start: { x: fp.x, y: fp.y }, dx: at.x - fp.x * sz.w, dy: at.y - fp.y * sz.h };
+          try { floorEl.setPointerCapture(e.pointerId); } catch (err) { /* sin captura también funciona */ }
+          return renderEditor();
+        }
         var n = e.target.closest(".pseat");
         if (!n) {
-          if (ed.picked != null) { ed.picked = null; renderEditor(); }
+          if (ed.picked != null || ed.fsel != null) { ed.picked = null; ed.fsel = null; renderEditor(); }
           return;
         }
         e.preventDefault();
@@ -1685,6 +1946,12 @@
         if (!g) return;
         if (!g.moved && Math.abs(e.clientX - g.sx) + Math.abs(e.clientY - g.sy) < 5) return;
         g.moved = true;
+        if (g.flower != null) {
+          var q = editorPoint(e), sz = size(ed.d), c = flowerClamp(ed.d, (q.x - g.dx) / sz.w, (q.y - g.dy) / sz.h, flowersOf(ed.d)[g.flower]);
+          ed.d.flowers[g.flower].x = c.x;
+          ed.d.flowers[g.flower].y = c.y;
+          return drawEditorTable(occView());
+        }
         var p = editorPoint(e), over = seatUnder(p, g.i);
         g.over = over;
         // Encima de otra silla: se cambiarán los invitados; la silla arrastrada se queda en su sitio.
@@ -1696,6 +1963,10 @@
         var g = ed && ed.drag;
         if (!g) return;
         ed.drag = null;
+        if (g.flower != null) {
+          if (cancel) { ed.d.flowers[g.flower].x = g.start.x; ed.d.flowers[g.flower].y = g.start.y; }
+          return renderEditor();
+        }
         if (cancel) ed.d.seat_layout[g.i] = g.start;
         else if (!g.moved) return tapSeat(g.i);
         else if (g.over != null) { swapSeats(g.i, g.over); ed.picked = null; }
@@ -1705,6 +1976,23 @@
       floorEl.addEventListener("pointercancel", function () { end(true); });
       // Teclado: Intro / espacio = tocar la silla; flechas = moverla alrededor de la mesa.
       floorEl.addEventListener("keydown", function (e) {
+        var fl = ed && e.target.closest(".pflower");
+        if (fl) {
+          // Flor con el foco: flechas = moverla (Mayús: más deprisa); Supr = quitarla; Intro = marcarla.
+          var k = Number(fl.getAttribute("data-pflower")), fp = ed.d.flowers[k];
+          if (e.key === "Delete" || e.key === "Backspace") { ed.d.flowers.splice(k, 1); ed.fsel = null; e.preventDefault(); return renderEditor(); }
+          if (e.key === "Enter" || e.key === " ") ed.fsel = k;
+          else if (ARROWS[e.key]) {
+            var sz = size(ed.d), st = e.shiftKey ? 10 : 2, c = flowerClamp(ed.d, fp.x + ARROWS[e.key][0] * st / sz.w, fp.y + ARROWS[e.key][1] * st / sz.h, flowersOf(ed.d)[k]);
+            fp.x = c.x; fp.y = c.y;
+            ed.fsel = k;
+          } else return;
+          e.preventDefault();
+          renderEditor();
+          var same = ed.f.stage.querySelector('[data-pflower="' + k + '"]');
+          if (same) same.focus();
+          return;
+        }
         var n = e.target.closest(".pseat");
         if (!n || !ed) return;
         var i = Number(n.getAttribute("data-seat"));
@@ -1732,6 +2020,14 @@
         if (f.head && f.head.value !== "ninguna" && n < 3) { toast("Con cabeceras hacen falta al menos 3 plazas.", true); return f.seats.focus(); }
         patch.seats = d.seats;
         if (f.head) { patch.head_side = d.head_side || "ninguna"; patch.long_side = d.long_side || "ambos"; }
+        if (f.flowers) {
+          var fl = flowersOf(d).map(function (o) {
+            o.w = Math.round(lim(o.w, FLOWER.min, flowerFit(d, o)));
+            var c = flowerClamp(d, o.x, o.y, o);
+            return { id: o.f.id, x: c.x, y: c.y, w: o.w, r: o.r };
+          });
+          if (JSON.stringify(fl) !== JSON.stringify(t.flowers || [])) patch.flowers = fl;
+        }
         patch.seat_layout = sameAsAuto(d) ? null : d.seat_layout.map(function (p) { return { s: p.s, f: Math.round(p.f * 1e4) / 1e4 }; });
       }
       if (admin) {

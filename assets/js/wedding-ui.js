@@ -853,6 +853,7 @@
     taskTemplate: taskTemplate,
     tasks: tasks,
     el: el,
+    iconButton: iconButton,
     parseDate: parseDate,
     fmtDate: fmtDate,
     fmtMoney: fmtMoney,

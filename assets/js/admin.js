@@ -5,6 +5,7 @@
      #en-curso     bodas en consulta / presupuestada / confirmada
      #nueva        alta de una boda (con o sin cuenta de pareja)
      #historial    bodas celebradas y canceladas
+     #flores       galería de flores para elegir en cada mesa (flowers.js)
      #usuarios     roles y cuentas
      #boda=<novios>[/<pestaña>[/<subpestaña>]]  (p. ej. #boda=ana-y-luis/mesas)
                    detalle: datos, notas internas, timing, tareas, presupuesto y
@@ -20,7 +21,7 @@
   var me = null;
 
   var ACTIVE = ["consulta", "presupuestada", "confirmada"];
-  var VIEWS = ["resumen", "en-curso", "nueva", "historial", "usuarios", "boda"];
+  var VIEWS = ["resumen", "en-curso", "nueva", "historial", "flores", "usuarios", "boda"];
 
   var weddings = [];
   var users = [];
@@ -829,6 +830,7 @@
   }
 
   // ---------- Navegación ----------
+  var flowerGallery = null; // se monta la primera vez que se abre «Flores»
   function show(view) {
     VIEWS.forEach(function (v) {
       document.querySelector('[data-panel="' + v + '"]').hidden = v !== view;
@@ -870,6 +872,10 @@
     if (VIEWS.indexOf(view) === -1 || view === "boda") view = "resumen";
     show(view);
     reload(); // refresca totales por si se editó algo en el detalle
+    if (view === "flores") {
+      if (flowerGallery) flowerGallery.reload();
+      else flowerGallery = window.LAmore.flowers.gallery($("flowers"), { onCount: function (n) { $("count-flowers").textContent = n || ""; } });
+    }
     if (view === "nueva") setTimeout(function () { $("n-p1").focus(); }, 0);
   }
 
@@ -899,6 +905,10 @@
     $("admin-hello").textContent = me.full_name ? me.full_name + " · " + me.email : me.email;
     $("hello-name").textContent = me.full_name ? ", " + me.full_name.split(" ")[0] : "";
     document.querySelector(".admin").hidden = false;
+    // Cuántas flores hay en la galería (si la migración aún no se ha aplicado, sin número).
+    sb.from("flowers").select("id", { count: "exact", head: true }).then(function (r) {
+      if (!r.error) $("count-flowers").textContent = r.count || "";
+    });
     window.addEventListener("hashchange", route);
     route();
   });
