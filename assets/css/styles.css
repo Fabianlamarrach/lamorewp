@@ -1467,6 +1467,37 @@ html:has(.plan__dialog[open]) { overflow: hidden; }
 /* ---------- Lista de invitados (pestaña «Invitados» del admin) ---------- */
 .guest-toolbar { align-items: flex-end; }
 .guest-toolbar__actions { display: flex; gap: 8px; flex-wrap: wrap; padding-bottom: 2px; }
+/* Buscador, selector y botones comparten altura y línea base */
+.guest-toolbar .field input, .guest-toolbar .field select {
+  height: 44px;
+  padding: 0 14px;
+  font-size: .95rem;
+  line-height: 1.2;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.guest-toolbar .field select {
+  padding-right: 38px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%236b5a5e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+}
+.guest-toolbar .guest-toolbar__actions { padding-bottom: 0; }
+.guest-toolbar .guest-toolbar__actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 16px;
+  font-size: .88rem;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .guest-toolbar .guest-toolbar__actions { width: 100%; }
+  .guest-toolbar .guest-toolbar__actions .btn { flex: 1 1 auto; }
+}
 .guest-table td { vertical-align: top; }
 .guest-table__notes { max-width: 260px; color: var(--muted); font-size: .9rem; }
 .badge--rsvp-confirmado { background: #eaf5ee; color: #24663b; }
