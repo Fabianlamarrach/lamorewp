@@ -16,6 +16,21 @@
   function pending(it) { return Math.max(0, forecast(it) - Number(it.paid || 0)); }
   function sum(list, fn) { return list.reduce(function (s, x) { return s + fn(x); }, 0); }
 
+  // Proveedores distintos: varias partidas del mismo proveedor cuentan como
+  // uno solo (se compara el nombre sin mayúsculas, tildes ni espacios de más).
+  // Una partida sin proveedor cuenta por sí misma. Un proveedor está
+  // contratado si lo está alguna de sus partidas.
+  function vendorCount(items) {
+    var seen = {};
+    items.forEach(function (it, i) {
+      var name = String(it.vendor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+      var key = name ? "v:" + name : "i:" + i;
+      seen[key] = seen[key] || !!it.contracted;
+    });
+    var keys = Object.keys(seen);
+    return { total: keys.length, hired: keys.filter(function (k) { return seen[k]; }).length };
+  }
+
   function stat(label, value, sub, warn) {
     return el("div", { className: "stat" + (warn ? " stat--warn" : "") }, [
       el("div", { className: "stat__label", text: label }),
@@ -66,19 +81,20 @@
       return;
     }
     var hired = items.filter(function (it) { return it.contracted; });
-    var toHire = items.filter(function (it) { return !it.contracted; });
     var paid = sum(items, function (it) { return Number(it.paid || 0); });
     var owed = sum(hired, pending);
     var late = hired.filter(function (it) { return pending(it) > 0 && ui.daysUntil(it.due_date) < 0; });
     var total = data.wedding.budget_total != null ? Number(data.wedding.budget_total) : null;
     var committed = sum(hired, forecast);
+    var vendors = vendorCount(items);
+    var vendorsToHire = vendors.total - vendors.hired;
 
     box.appendChild(el("div", { className: "stats stats--compact" }, [
-      stat("Proveedores contratados", hired.length + " de " + items.length, total != null ? "Presupuesto total " + ui.fmtMoney(total, true) : null),
+      stat("Proveedores contratados", vendors.hired + " de " + vendors.total, total != null ? "Presupuesto total " + ui.fmtMoney(total, true) : null),
       stat("Contratado", ui.fmtMoney(committed, true), "Previsto en total " + ui.fmtMoney(sum(items, forecast), true)),
       stat("Abonado", ui.fmtMoney(paid, true)),
       stat("Pendiente por abonar", ui.fmtMoney(owed, true),
-        late.length ? late.length + (late.length === 1 ? " pago vencido" : " pagos vencidos") : toHire.length ? toHire.length + " por contratar" : null,
+        late.length ? late.length + (late.length === 1 ? " pago vencido" : " pagos vencidos") : vendorsToHire ? vendorsToHire + " por contratar" : null,
         late.length > 0)
     ]));
     if (committed) {
@@ -175,8 +191,9 @@
       var late = hired.filter(function (it) { return pending(it) > 0 && ui.daysUntil(it.due_date) < 0; }).length;
       var next = hired.filter(function (it) { return pending(it) > 0 && it.due_date && ui.daysUntil(it.due_date) >= 0; })
         .sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; })[0];
+      var vendors = vendorCount(items);
       box.appendChild(card("presupuesto", "Presupuesto", [
-        [hired.length + " de " + items.length, "proveedores contratados"],
+        [vendors.hired + " de " + vendors.total, "proveedores contratados"],
         [ui.fmtMoney(sum(items, function (it) { return Number(it.paid || 0); }), true), "abonado"],
         [ui.fmtMoney(owed, true), "pendiente por abonar"],
         late ? [String(late), late === 1 ? "pago vencido" : "pagos vencidos", true] : null,
