@@ -490,6 +490,7 @@
     var forecast = b ? b.reduce(function (s, it) { return s + Number(it.actual != null ? it.actual : it.estimated); }, 0) : Number(w.actual_total);
     var paid = b ? b.reduce(function (s, it) { return s + Number(it.paid || 0); }, 0) : Number(w.paid_total);
     var over = w.budget_total != null && forecast > Number(w.budget_total);
+    var fee = b ? b.reduce(function (s, it) { return s + ui.feeOf(it); }, 0) : 0;
 
     var stats = $("d-stats");
     stats.textContent = "";
@@ -500,7 +501,7 @@
         current.guests && current.guests.length ? current.guests.length + " en la lista" : null),
       detailStat("Tareas", total ? done + " / " + total : "—", late ? late + (late === 1 ? " atrasada" : " atrasadas") : total ? "al día" : "sin checklist", late > 0),
       detailStat("Presupuesto", ui.fmtMoney(w.budget_total, true),
-        "previsto " + ui.fmtMoney(forecast, true) + " · pagado " + ui.fmtMoney(paid, true), over)
+        "previsto " + ui.fmtMoney(forecast, true) + " · pagado " + ui.fmtMoney(paid, true) + (fee ? " · gestión " + ui.fmtMoney(fee, true) : ""), over)
     ].forEach(function (s) { stats.appendChild(s); });
   }
 
@@ -539,6 +540,7 @@
       renderShare();
 
       var budget = ui.budget($("d-budget"), w, {
+        admin: true,
         onChange: function (items) { current.items = items; renderDetail(); }
       });
       var tasks = ui.tasks($("d-tasks"), w, {

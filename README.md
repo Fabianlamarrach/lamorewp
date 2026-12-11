@@ -40,7 +40,7 @@ Auth y datos en Supabase (proyecto del cliente). El esquema está en `supabase/m
 | `wedding_tables` | plan de mesas: mesas (redonda / rectangular, con plazas) y elementos del salón (pista, barra, música, entrada) con su posición en el plano y su tamaño (`w`, `h`; vacío = automático, solo lo cambia el superadmin) y, en las rectangulares, en qué cabeceras hay silla (`head_side`) y si las sillas de los lados largos van en los dos o todas en uno (`long_side`) |
 | `wedding_guests` | invitados: grupo / familia, lado de la pareja, teléfono, correo, edad, tipo de invitado, asistencia, menú especial, notas y mesa + silla asignadas (teléfono y correo no salen en el enlace mágico) |
 | `wedding_timeline` | timing (minuto a minuto) del día: hora de inicio y fin, momento, lugar, responsable y notas |
-| `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), cuenta bancaria del proveedor (IBAN, a dónde transferir), estimado, real, pagado, fecha de pago |
+| `budget_items` | partidas del presupuesto: categoría, concepto, proveedor, **contratado** (sí/no), cuenta bancaria del proveedor (IBAN, a dónde transferir), estimado, real, pagado, fecha de pago y **gestión** (`fee_pct`: el % de honorarios que cobra el equipo sobre esa partida; 0 = no se cobra) |
 | `wedding_share_links` | enlace mágico de cada boda: token aleatorio, qué se comparte (presupuesto, mesas) y cuántas veces lo han abierto. Solo superadmin |
 | `wedding_forms` | formulario de confirmación de cada boda: token del enlace general, abierto / cerrado, fecha límite, textos y diseño (`settings`) y preguntas (`questions`). Lo edita solo el superadmin; la pareja puede verlo |
 | `wedding_rsvp_responses` | respuestas al formulario: invitado de la lista (o ninguno, si respondió con otro nombre), si viene y las respuestas a cada pregunta. Llegan por `submit_rsvp`; el superadmin las borra o las vincula a un invitado |
@@ -49,7 +49,7 @@ Auth y datos en Supabase (proyecto del cliente). El esquema está en `supabase/m
 
 Permisos (RLS en la base de datos, no en el navegador):
 - **pareja**: ve y edita solo su perfil, su boda y sus partidas. No puede cambiar su rol ni el estado de su boda.
-- **superadmin**: ve y edita todas las bodas y presupuestos, cambia estados, escribe notas internas, cambia roles y elimina cuentas (`set_user_role`, `admin_delete_user`). No puede cambiarse el rol ni borrarse a sí misma.
+- **superadmin**: ve y edita todas las bodas y presupuestos, decide sobre qué partidas cobra gestión y a qué porcentaje (10 % por defecto; la pareja no lo ve ni puede cambiarlo, y no sale en el enlace mágico), cambia estados, escribe notas internas, cambia roles y elimina cuentas (`set_user_role`, `admin_delete_user`). No puede cambiarse el rol ni borrarse a sí misma.
 - Sin sesión: no ve nada.
 
 El registro público siempre crea una cuenta **pareja** (con su boda).

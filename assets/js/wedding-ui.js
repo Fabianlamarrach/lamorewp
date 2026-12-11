@@ -288,10 +288,23 @@
     container.appendChild(form);
   }
 
+  // Gestión (honorarios del equipo) de una partida: su % sobre el coste real o, si no lo hay, el estimado.
+  function feeOf(it) {
+    var base = Number(it.actual != null ? it.actual : it.estimated) || 0;
+    return Math.round(base * Number(it.fee_pct || 0)) / 100;
+  }
+
+  // "" -> null; porcentaje válido (0-100) -> número; inválido -> NaN
+  function readPct(input) {
+    var n = readAmount(input, false);
+    return n != null && n > 100 ? NaN : n;
+  }
+
   // ---------- Presupuesto por partidas ----------
-  // opts: { onChange(items) }
+  // opts: { admin: bool (elige sobre qué partidas se cobra gestión y a qué %), onChange(items) }
   function budget(container, wedding, opts) {
     opts = opts || {};
+    var admin = !!opts.admin;
     var items = [];
     var editing = null; // id de la partida en edición
     var id = uid("b");
@@ -308,12 +321,33 @@
           el("th", { className: "num", text: "Estimado" }),
           el("th", { className: "num", text: "Real" }),
           el("th", { className: "num", text: "Pagado" }),
+          admin ? el("th", { className: "num", text: "Gestión" }) : null,
           el("th", { text: "Vence" }),
           el("th", null, [el("span", { className: "visually-hidden", text: "Acciones" })])
         ])]),
         tbody
       ])
     ]);
+
+    // Gestión: % habitual y marcar / quitar todas de una vez (solo admin).
+    var feeDefault = el("input", {
+      type: "number", className: "fee-ctl__pct", id: id + "-fee-default", min: 0, max: 100, step: "any",
+      inputmode: "decimal", value: "10"
+    });
+    var feeAll = el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Marcar todas" });
+    var feeNone = el("button", { type: "button", className: "btn btn--sm btn--ghost", text: "Quitar de todas" });
+    var feeMsg = el("div", { className: "form__message", role: "status" });
+    var feeBar = el("div", { className: "fee-bar", hidden: true }, [
+      el("label", { for: feeDefault.id, text: "Gestión: cobro el" }),
+      el("span", { className: "fee-ctl" }, [feeDefault, el("span", { text: "%" })]),
+      el("span", { text: "sobre las partidas marcadas." }),
+      feeAll, feeNone
+    ]);
+    var feeDefaultSet = false;
+    function defaultPct() {
+      var n = readPct(feeDefault);
+      return n > 0 ? n : 10;
+    }
 
     // Formulario de alta / edición
     function input(name, type, extra) {
@@ -333,6 +367,8 @@
       notes: input("notes", "text", { maxlength: 2000 })
     };
     var contracted = el("input", { type: "checkbox", id: id + "-contracted", name: "contracted" });
+    var feeOn = el("input", { type: "checkbox", id: id + "-fee-on", name: "fee_on" });
+    var feePct = input("fee_pct", "number", { min: 0, max: 100, step: "any", inputmode: "decimal", disabled: true });
     var msg = el("div", { className: "form__message", role: "status" });
     var title = el("h3", { text: "Añadir partida" });
     var submit = el("button", { className: "btn", type: "submit", text: "Añadir" });
@@ -344,6 +380,14 @@
       el("div", { className: "form__row" }, [field("Proveedor", f.vendor), field("Fecha de pago", f.due_date)]),
       field("Cuenta bancaria para transferir (IBAN)", f.bank_account),
       el("label", { className: "check", for: contracted.id }, [contracted, el("span", { text: "Proveedor contratado" })]),
+      admin ? el("div", { className: "form__row fee-row" }, [
+        el("label", { className: "check", for: feeOn.id }, [feeOn, el("span", null, [
+          el("strong", { text: "Cobrar gestión sobre esta partida" }),
+          el("br"),
+          el("small", { text: "Un porcentaje de su coste real (o del estimado, mientras no haya real)." })
+        ])]),
+        field("Gestión (%)", feePct)
+      ]) : null,
       el("div", { className: "form__row form__row--3" }, [
         field("Estimado (COP)", f.estimated), field("Coste real (COP)", f.actual), field("Pagado (COP)", f.paid)
       ]),
@@ -367,12 +411,36 @@
         stat("Previsto (real o estimado)", fmtMoney(forecast, true)),
         stat("Pagado", fmtMoney(paid, true)),
         stat(left != null && left < 0 ? "Por encima del presupuesto" : "Margen disponible", fmtMoney(left != null ? Math.abs(left) : null, true), left != null && left < 0)
-      ]));
+      ].concat(admin ? feeStats(forecast) : [])));
       if (planned) {
         var bar = el("div", { className: "meter" + (forecast > planned ? " meter--over" : ""), role: "img", "aria-label": pct + "% del presupuesto comprometido" }, [el("span")]);
         bar.firstChild.style.width = pct + "%";
         summary.appendChild(bar);
       }
+    }
+
+    function feeStats(forecast) {
+      var charged = items.filter(function (it) { return Number(it.fee_pct) > 0; });
+      var fee = charged.reduce(function (s, it) { return s + feeOf(it); }, 0);
+      return [
+        stat("Gestión · " + charged.length + " de " + items.length + (items.length === 1 ? " partida" : " partidas"), fmtMoney(fee, true)),
+        stat("Total con gestión", fmtMoney(forecast + fee, true))
+      ];
+    }
+
+    function feeCell(it) {
+      var pct = Number(it.fee_pct || 0), on = pct > 0;
+      return el("td", { className: "num" }, [
+        el("span", { className: "fee-ctl" }, [
+          el("input", { type: "checkbox", "data-fee-on": it.id, checked: on, title: "Cobrar gestión sobre esta partida", "aria-label": "Cobrar gestión sobre " + it.concept }),
+          el("input", {
+            type: "number", className: "fee-ctl__pct", "data-fee-pct": it.id, min: 0, max: 100, step: "any", inputmode: "decimal",
+            value: on ? String(pct) : "", disabled: !on, "aria-label": "Porcentaje de gestión de " + it.concept
+          }),
+          el("span", { text: "%" })
+        ]),
+        el("small", { text: on ? fmtMoney(feeOf(it)) : "sin gestión" })
+      ]);
     }
 
     function stat(label, value, warn) {
@@ -399,6 +467,7 @@
             el("span", { text: fmtMoney(it.paid) }),
             pending > 0 ? el("small", { text: "Falta " + fmtMoney(pending) }) : el("small", { className: "ok", text: "Pagado" })
           ]),
+          admin ? feeCell(it) : null,
           el("td", { text: fmtDate(it.due_date) }),
           el("td", { className: "data-table__actions" }, [
             el("button", { type: "button", className: "btn btn--sm btn--ghost", "data-edit": it.id, text: "Editar" }),
@@ -409,6 +478,7 @@
       });
       empty.hidden = items.length > 0;
       table.hidden = items.length === 0;
+      feeBar.hidden = !admin || items.length === 0;
     }
 
     function render() {
@@ -423,6 +493,7 @@
       title.textContent = "Añadir partida";
       submit.textContent = "Añadir";
       cancel.hidden = true;
+      feePct.disabled = true;
       form.querySelectorAll(".field").forEach(function (fl) { fl.classList.remove("is-invalid"); });
       renderTable();
     }
@@ -433,9 +504,70 @@
         .then(function (r) {
           if (r.error) return showMessage(msg, window.LAmore.auth.friendly(r.error), false);
           items = r.data;
+          // El % habitual sale del que más se repite en las partidas de esta boda (10 si aún no hay).
+          if (admin && !feeDefaultSet && items.length) {
+            feeDefaultSet = true;
+            var seen = {}, best = null;
+            items.forEach(function (it) {
+              var p = Number(it.fee_pct || 0);
+              if (p <= 0) return;
+              seen[p] = (seen[p] || 0) + 1;
+              if (best == null || seen[p] > seen[best]) best = p;
+            });
+            if (best != null) feeDefault.value = String(best);
+          }
           render();
         });
     }
+
+    // ---------- Gestión (solo admin) ----------
+    function saveFee(it, pct) {
+      feeMsg.className = "form__message";
+      sb.from("budget_items").update({ fee_pct: pct }).eq("id", it.id).then(function (r) {
+        if (r.error) showMessage(feeMsg, window.LAmore.auth.friendly(r.error), false);
+        else it.fee_pct = pct;
+        render();
+      });
+    }
+
+    tbody.addEventListener("change", function (e) {
+      var t = e.target;
+      var itemId = t.getAttribute("data-fee-on") || t.getAttribute("data-fee-pct");
+      var it = items.filter(function (x) { return x.id === itemId; })[0];
+      if (!it) return;
+      if (t.hasAttribute("data-fee-on")) return saveFee(it, t.checked ? defaultPct() : 0);
+      var pct = readPct(t);
+      if (isNaN(pct)) {
+        showMessage(feeMsg, "El porcentaje de gestión va de 0 a 100.", false);
+        return renderTable();
+      }
+      saveFee(it, pct || 0);
+    });
+
+    function feeBulk(req, text) {
+      feeAll.disabled = feeNone.disabled = true;
+      req.then(function (r) {
+        feeAll.disabled = feeNone.disabled = false;
+        if (r.error) return showMessage(feeMsg, window.LAmore.auth.friendly(r.error), false);
+        showMessage(feeMsg, text, true);
+        load();
+      });
+    }
+    feeAll.addEventListener("click", function () {
+      var pct = defaultPct();
+      feeBulk(sb.from("budget_items").update({ fee_pct: pct }).eq("wedding_id", wedding.id).eq("fee_pct", 0),
+        "Gestión del " + pct + " % en todas las partidas que no la tenían.");
+    });
+    feeNone.addEventListener("click", function () {
+      if (!confirm("¿Quitar la gestión de todas las partidas de esta boda?")) return;
+      feeBulk(sb.from("budget_items").update({ fee_pct: 0 }).eq("wedding_id", wedding.id).gt("fee_pct", 0),
+        "Gestión quitada de todas las partidas.");
+    });
+    feeOn.addEventListener("change", function () {
+      feePct.disabled = !feeOn.checked;
+      if (feeOn.checked && !feePct.value) feePct.value = String(defaultPct());
+      setError(feePct, "");
+    });
 
     form.addEventListener("input", function (e) { if (e.target.closest(".field")) setError(e.target, ""); });
     cancel.addEventListener("click", resetForm);
@@ -443,7 +575,9 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var est = readAmount(f.estimated), act = readAmount(f.actual), paid = readAmount(f.paid);
+      var fee = admin && feeOn.checked ? readPct(feePct) : 0;
       var valid = [
+        setError(feePct, fee == null ? "Indica el porcentaje." : isNaN(fee) ? "Entre 0 y 100." : ""),
         setError(f.concept, f.concept.value.trim() ? "" : "Indica el concepto."),
         setError(f.estimated, est == null ? "Indica un importe (puede ser 0)." : isNaN(est) ? "Importe no válido." : ""),
         setError(f.actual, isNaN(act) ? "Importe no válido." : ""),
@@ -463,6 +597,7 @@
         notes: f.notes.value.trim(),
         contracted: contracted.checked
       };
+      if (admin) row.fee_pct = fee;
       var req = editing
         ? sb.from("budget_items").update(row).eq("id", editing)
         : sb.from("budget_items").insert(Object.assign({ wedding_id: wedding.id }, row));
@@ -486,6 +621,9 @@
         editing = it.id;
         Object.keys(f).forEach(function (k) { f[k].value = it[k] == null ? "" : it[k]; });
         contracted.checked = !!it.contracted;
+        feeOn.checked = Number(it.fee_pct) > 0;
+        feePct.disabled = !feeOn.checked;
+        feePct.value = feeOn.checked ? String(Number(it.fee_pct)) : "";
         if (CATEGORIES.indexOf(it.category) === -1) f.category.appendChild(el("option", { value: it.category, text: it.category }));
         f.category.value = it.category;
         title.textContent = "Editar partida";
@@ -508,7 +646,7 @@
     });
 
     container.textContent = "";
-    [summary, table, empty, form].forEach(function (n) { container.appendChild(n); });
+    [summary, feeBar, feeMsg, table, empty, form].forEach(function (n) { container.appendChild(n); });
     load();
 
     return {
@@ -644,6 +782,7 @@
     CEREMONY: CEREMONY,
     EMAIL_RE: EMAIL_RE,
     budgetTemplate: budgetTemplate,
+    feeOf: feeOf,
     taskTemplate: taskTemplate,
     tasks: tasks,
     el: el,
