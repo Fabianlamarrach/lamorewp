@@ -1184,6 +1184,22 @@ html.is-modal-open { overflow: hidden; }
 .pseat--plegable .pseat__chair::before {
   height: 5px; border-radius: 2px; background: var(--chair); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16), 0 1px 2px rgba(0, 0, 0, .25);
 }
+/* Silla con foto (la del catálogo, recortada): la foto en lugar del dibujo, girada con la silla,
+   con el respaldo hacia fuera y las patas bajo el mantel. Al resaltarla, un halo en su contorno. */
+.pseat--photo .pseat__chair {
+  inset: -3px -1px -7px; border-radius: 0;
+  background: none !important; box-shadow: none !important;
+}
+.pseat--photo .pseat__chair::before { content: none; }
+.pseat--photo .pseat__chair img {
+  display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(30, 14, 4, .42));
+}
+.ptable.is-target .pseat--photo:not(.is-taken) .pseat__chair img, .ptable.is-over .pseat--photo:not(.is-taken) .pseat__chair img,
+.ptable--editor .pseat--photo:hover .pseat__chair img, .ptable--editor .pseat--photo.is-selected .pseat__chair img {
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px var(--accent)) drop-shadow(0 2px 2px rgba(30, 14, 4, .42));
+}
+.ptable--editor .pseat--photo.is-dragging .pseat__chair img { filter: drop-shadow(0 8px 8px rgba(30, 14, 4, .55)); }
 /* Muestra de una silla vista desde arriba (botón «Sillas», catálogo, ventanas) */
 .chair-swatch.pseat { position: relative; display: inline-grid; flex: none; width: 18px; height: 18px; margin-top: 4px; transform: none; vertical-align: middle; }
 

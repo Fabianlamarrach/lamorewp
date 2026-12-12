@@ -523,6 +523,7 @@
     function flowerText(t) {
       return flowerKinds(t).map(function (k) { return k.f.name + (k.n > 1 ? " × " + k.n : ""); }).join(", ");
     }
+    // Foto recortada de una flor o una silla del catálogo.
     function flowerImg(f) { return el("img", { src: f.image_url, alt: "", loading: "lazy", draggable: "false" }); }
     // Silla de la boda (null: la de siempre) y la de una mesa: la suya o, si no tiene, la de la boda.
     function weddingChair() { return (wedding.chair_id && byId(chairCat, wedding.chair_id)) || null; }
@@ -822,16 +823,18 @@
     // Sillas (debajo del mantel) con el invitado sentado encima, mantel, platos y número.
     // who(i): invitado de la silla i. picked(g, i): silla resaltada. editor: en la ventana de la mesa.
     function drawTable(node, t, who, picked, editor) {
-      var s = size(t), i, p, ch = chairOf(t), st = ch && chairStyle(ch);
+      // Con foto, cada silla es su foto recortada (de frente, las patas hacia la mesa), como las flores
+      // sobre el mantel; sin foto, el dibujo de su modelo y color.
+      var s = size(t), i, p, ch = chairOf(t), st = ch && chairStyle(ch), photo = !!(ch && ch.image_url);
       for (i = 0; i < t.seats; i++) {
         p = seatPos(t, i);
         var g = who(i), gr = g && groupOf(g), m = g && (MENUS[g.menu] || MENUS.normal);
         var seat = el("div", {
-          className: "pseat" + (st ? " pseat--" + st.model : "") + (g ? " is-taken" + (g.menu !== "normal" ? " has-menu" : "") : "") + (picked(g, i) ? " is-selected" : ""),
+          className: "pseat" + (st ? " pseat--" + st.model : "") + (photo ? " pseat--photo" : "") + (g ? " is-taken" + (g.menu !== "normal" ? " has-menu" : "") : "") + (picked(g, i) ? " is-selected" : ""),
           "data-seat": i,
           title: (editor ? "Silla " + (i + 1) + (g ? ": " : " libre") : "") + (g ? g.name + (m[1] ? " · " + m[0] : "") : editor ? "" : "Silla " + (i + 1) + " libre")
         }, [
-          el("span", { className: "pseat__chair", "aria-hidden": "true" }),
+          el("span", { className: "pseat__chair", "aria-hidden": "true" }, photo ? [flowerImg(ch)] : []),
           g ? el("span", { className: "pseat__av" }, [initials(g.name), m[1] ? el("span", { className: "pseat__menu", text: m[1] }) : null]) : null
         ]);
         if (g) { seat.setAttribute("data-guest", g.id); seat.draggable = !ro && !editor; seat.style.setProperty("--c", gr.color); }
