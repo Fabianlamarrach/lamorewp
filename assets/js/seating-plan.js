@@ -81,10 +81,9 @@
   var GRID = 25, SNAP_PX = 6; // retícula (unidades del lienzo) y distancia de imán (píxeles de pantalla)
   // Escala del plano: 1 unidad = 2 cm (silla ~48 cm, ~68 cm por comensal; salón de 20 x 12,5 m).
   var CM = 2;
-  // Sillas «próximamente»: con false no se cargan ni se eligen (ni botón «Sillas» ni «Sillas de la
-  // mesa»; todas las mesas llevan la de siempre) y en el catálogo la pestaña sale como «Próximamente».
-  // La base de datos ya está lista (catalog_items, weddings.chair_id, wedding_tables.chair_id).
-  var CHAIRS_READY = false;
+  // Sillas encendidas. Con false no se cargan ni se eligen (ni botón «Sillas» ni «Sillas de la mesa»;
+  // todas las mesas llevan la de siempre) y en el catálogo la pestaña sale como «Próximamente».
+  var CHAIRS_READY = true;
   // Modelos de silla: cómo se dibuja cada una en el plano (CSS .pseat--<modelo>) y en 3D
   // (seating-3d.js). color = el de siempre de ese modelo (en el catálogo se puede cambiar).
   var CHAIR_MODELS = {
