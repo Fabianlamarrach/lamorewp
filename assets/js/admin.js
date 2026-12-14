@@ -576,6 +576,8 @@
     $("d-delete").hidden = true;
     toggleShareBox(false);
     loadShare(id);
+    saveNotes();
+    notes.id = null;
     notesForm.notes.value = "";
     notesForm.querySelector(".form__message").className = "form__message";
     openDetailTab(detailTabFromHash());
@@ -598,7 +600,7 @@
       syncHash(); // si se llegó con el id, la dirección pasa a llevar el nombre de los novios
       $("back-link").href = isActive(w) ? "#en-curso" : "#historial";
       show("boda"); // marca en el menú «En curso» o «Historial»
-      notesForm.notes.value = (res[1].data && res[1].data.notes) || "";
+      loadNotes(id, (res[1].data && res[1].data.notes) || "");
       renderDetail();
       renderShare();
 
@@ -664,16 +666,62 @@
     });
   }
 
+  // Las notas se guardan solas: al dejar de escribir, al salir del campo, al cambiar de
+  // pestaña o de boda y al cerrar o esconder la página. Mientras no estén guardadas se
+  // guarda también una copia en este navegador, para no perderlas si la conexión falla.
+  var notes = { id: null, saved: "", timer: null, saving: null };
+  function notesDraftKey(id) { return "lamore:notes:" + id; }
+  function notesSay(text, ok) { ui.showMessage(notesForm.querySelector(".form__message"), text, ok); }
+  function loadNotes(id, serverText) {
+    notes.id = id;
+    notes.saved = serverText;
+    var draft = null;
+    try { draft = localStorage.getItem(notesDraftKey(id)); } catch (e) { /* sin almacenamiento */ }
+    notesForm.notes.value = draft != null ? draft : serverText;
+    if (draft != null && draft !== serverText) saveNotes(); // quedó algo sin guardar la última vez
+    else if (draft != null) dropDraft(id);
+  }
+  function dropDraft(id) { try { localStorage.removeItem(notesDraftKey(id)); } catch (e) { /* nada */ } }
+  function saveNotes() {
+    clearTimeout(notes.timer);
+    notes.timer = null;
+    var id = notes.id, text = notesForm.notes.value;
+    if (!id || text === notes.saved) return notes.saving || Promise.resolve();
+    notesSay("Guardando…", true);
+    var p = (notes.saving || Promise.resolve()).then(function () {
+      return sb.from("wedding_notes").upsert({ wedding_id: id, notes: text });
+    }).then(function (r) {
+      if (notes.saving === p) notes.saving = null;
+      if (r.error) {
+        if (notes.id === id) notesSay("No se han podido guardar las notas (quedan en este navegador): " + auth.friendly(r.error), false);
+        return;
+      }
+      if (notes.id === id) {
+        notes.saved = text;
+        if (notesForm.notes.value === text) { dropDraft(id); notesSay("Notas guardadas.", true); }
+      } else {
+        try { if (localStorage.getItem(notesDraftKey(id)) === text) dropDraft(id); } catch (e) { /* nada */ }
+      }
+    });
+    notes.saving = p;
+    return p;
+  }
+  notesForm.notes.addEventListener("input", function () {
+    if (!notes.id) return;
+    try { localStorage.setItem(notesDraftKey(notes.id), notesForm.notes.value); } catch (e) { /* sin almacenamiento */ }
+    clearTimeout(notes.timer);
+    notes.timer = setTimeout(saveNotes, 1000);
+  });
+  notesForm.notes.addEventListener("blur", saveNotes);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") saveNotes(); });
+  window.addEventListener("pagehide", saveNotes);
+  window.addEventListener("beforeunload", function (e) {
+    // Si queda algo por guardar, el navegador avisa antes de cerrar (la copia local ya está hecha).
+    if (notes.id && notesForm.notes.value !== notes.saved) { saveNotes(); e.preventDefault(); e.returnValue = ""; }
+  });
   notesForm.addEventListener("submit", function (e) {
     e.preventDefault();
-    var box = notesForm.querySelector(".form__message");
-    var btn = notesForm.querySelector("button");
-    btn.disabled = true;
-    sb.from("wedding_notes").upsert({ wedding_id: current.id, notes: notesForm.notes.value }).then(function (r) {
-      btn.disabled = false;
-      if (r.error) ui.showMessage(box, auth.friendly(r.error), false);
-      else ui.showMessage(box, "Notas guardadas.", true);
-    });
+    saveNotes();
   });
 
   // ---------- Enlace mágico para compartir el progreso ----------
@@ -844,6 +892,7 @@
   }
 
   function route() {
+    saveNotes(); // lo escrito en las notas no se pierde al cambiar de sección
     closeNav();
     clearMessage();
     if (flash) { say(flash[0], flash[1]); flash = null; }
@@ -869,6 +918,7 @@
       return;
     }
     current = null;
+    notes.id = null;
     var parts = location.hash.slice(1).split("/"), view = parts[0];
     if (view === "flores") return location.replace("#catalogo"); // dirección de antes
     if (VIEWS.indexOf(view) === -1 || view === "boda") view = "resumen";
