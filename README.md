@@ -91,3 +91,4 @@ En `localhost` el sitio usa el Supabase local, no el de producción. Usuarios de
 - `npm run db:admin -- correo@ejemplo.com --local` cambia roles en local.
 - Para probar en local contra producción: en la consola del navegador, `localStorage.setItem("lamore.db", "remote")`.
 - Los puertos son 553xx (no los 543xx por defecto) para no chocar con otros proyectos de Supabase.
+- Para detener el Supabase local: `npx supabase stop`.
